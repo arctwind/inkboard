@@ -340,7 +340,7 @@ function clientPoint(tree, x, y) {
 }
 
 function toolOf(tree, label) {
-  return find(tree, (element) => element.props?.['aria-label'] === label);
+  return find(tree, (element) => element.props?.['data-tool'] === label);
 }
 
 function cardOf(tree, blockId) {
@@ -448,11 +448,29 @@ describe('tab registration', () => {
 
   it('exposes a tab title and a header button that opens the board', async () => {
     const board = await createBoard();
-    assert.equal(text(board.components.title()), 'tab.title');
+    assert.equal(text(board.components.title()), 'Board');
     const button = board.components.header();
-    assert.equal(button.props['aria-label'], 'header.open');
+    assert.equal(button.props['aria-label'], 'Open board');
     button.props.onClick();
     assert.deepEqual(board.openedTabs, ['inkboard']);
+  });
+
+  it('defaults to English and switches the board to Chinese and back', async () => {
+    const board = await readyBoard();
+    let tree = step(board);
+    assert.ok(text(tree).includes('The board is empty'));
+    const lang = () => find(tree, (element) => element.props?.className === 'ib-lang');
+    assert.equal(text(lang()), '中文');
+
+    lang().props.onClick();
+    tree = step(board);
+    assert.ok(text(tree).includes('画板还是空的'));
+    assert.equal(text(lang()), 'English');
+
+    lang().props.onClick();
+    tree = step(board);
+    assert.ok(text(tree).includes('The board is empty'));
+    assert.equal(text(lang()), '中文');
   });
 });
 
@@ -460,8 +478,8 @@ describe('cards and connections', () => {
   it('loads an empty board and invites the first card', async () => {
     const board = await readyBoard();
     const tree = step(board);
-    assert.ok(text(tree).includes('empty.title'));
-    assert.ok(text(tree).includes('empty.hint'));
+    assert.ok(text(tree).includes('The board is empty'));
+    assert.ok(text(tree).includes('Double-click to add a card'));
   });
 
   it('adds a card, edits its text, and saves it', async () => {
@@ -499,7 +517,7 @@ describe('cards and connections', () => {
     tree = await flushSaves(board);
 
     assert.deepEqual(Array.from(latestSave(board).board.blocks), []);
-    assert.ok(text(tree).includes('empty.title'));
+    assert.ok(text(tree).includes('The board is empty'));
   });
 
   it('hydrates saved cards, pseudocode, and strokes from the host', async () => {
@@ -518,7 +536,7 @@ describe('cards and connections', () => {
     assert.equal(nodes(tree).filter((element) => element.props?.['data-board-card']).length, 3);
     assert.equal(elementsOf(tree, 'ib-stroke').length, 1);
     assert.equal(elementsOf(tree, 'ib-stroke')[0].props.points, '0,200 60,220');
-    assert.equal(text(tree).includes('empty.title'), false);
+    assert.equal(text(tree).includes('The board is empty'), false);
     assert.deepEqual(Array.from(blockInputs(tree), (input) => input.props.value), ['ship it']);
   });
 
@@ -620,7 +638,7 @@ describe('pseudocode tools and editing', () => {
     assert.ok(find(tree, (element) => element.props?.className === 'ib-block ib-block-function'));
     assert.equal(blockInputs(tree).length, 1);
     assert.equal(focusedInput(tree), blockInputs(tree)[0]);
-    assert.equal(blockInputs(tree)[0].props.placeholder, 'block.functionPlaceholder');
+    assert.equal(blockInputs(tree)[0].props.placeholder, 'main()');
     blockInputs(tree)[0].props.onChange({ target: { value: 'main()' } });
     tree = step(board);
 
@@ -642,7 +660,7 @@ describe('pseudocode tools and editing', () => {
       initialBoard: fixture({ codes: [segment('c1', [action('a1', 'A')])] }),
     });
     let tree = step(board);
-    find(tree, (element) => element.props?.['aria-label'] === 'block.delete').props.onClick();
+    find(tree, (element) => element.props?.['aria-label'] === 'Delete block').props.onClick();
     await flushSaves(board);
 
     assert.deepEqual(Array.from(latestSave(board).board.codes), []);
@@ -671,7 +689,7 @@ describe('pseudocode tools and editing', () => {
     assert.deepEqual(Array.from(blocks[0].then, (block) => block.text), ['A']);
     assert.deepEqual(Array.from(blocks[0].else, (block) => block.text), ['B']);
 
-    const deletes = nodes(tree).filter((element) => element.props?.['aria-label'] === 'block.delete');
+    const deletes = nodes(tree).filter((element) => element.props?.['aria-label'] === 'Delete block');
     deletes[1].props.onClick();
     tree = await flushSaves(board);
 
@@ -1117,12 +1135,12 @@ describe('undo and history', () => {
     assert.equal(clear.props.disabled, false);
     clear.props.onClick();
     tree = step(board);
-    assert.ok(text(tree).includes('empty.title'));
+    assert.ok(text(tree).includes('The board is empty'));
     assert.equal(toolOf(tree, 'tool.clear').props.disabled, true);
 
     toolOf(tree, 'tool.undo').props.onClick();
     tree = step(board);
-    assert.equal(text(tree).includes('empty.title'), false);
+    assert.equal(text(tree).includes('The board is empty'), false);
     assert.equal(elementsOf(tree, 'ib-stroke').length, 1);
   });
 
@@ -1199,7 +1217,7 @@ describe('selection and moving', () => {
     tree = await flushSaves(board);
 
     assert.equal(latestSave(board).board.blocks.length, 0);
-    assert.ok(text(tree).includes('empty.title'));
+    assert.ok(text(tree).includes('The board is empty'));
   });
 });
 

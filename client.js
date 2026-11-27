@@ -5,7 +5,6 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const zod = require('zod');
 
-    const NS = 'inkboard';
     const TAB_ID = 'inkboard';
     const TAB_KIND = 'inkboard';
     const SAVE_DELAY_MS = 500;
@@ -95,6 +94,9 @@ window.__ModuleLoader__.load({
       'load.failed': 'Could not load the board.',
       'save.failed': 'Could not save the board.',
       'retry': 'Retry',
+      'lang.switch': 'Switch language',
+      'lang.name.en': 'English',
+      'lang.name.zh': '中文',
     };
 
     const ZH = {
@@ -142,7 +144,48 @@ window.__ModuleLoader__.load({
       'load.failed': '无法载入画板。',
       'save.failed': '无法保存画板。',
       'retry': '重试',
+      'lang.switch': '切换语言',
+      'lang.name.en': 'English',
+      'lang.name.zh': '中文',
     };
+
+    const LANGUAGES = ['en', 'zh'];
+    const DEFAULT_LANGUAGE = 'en';
+    const DICTIONARIES = { en: EN, zh: ZH };
+    const languageListeners = new Set();
+    let activeLanguage = DEFAULT_LANGUAGE;
+
+    function translate(language, key) {
+      return DICTIONARIES[language]?.[key] ?? EN[key] ?? key;
+    }
+
+    function getLanguage() {
+      return activeLanguage;
+    }
+
+    function setLanguage(language) {
+      if (!LANGUAGES.includes(language) || language === activeLanguage) return;
+      activeLanguage = language;
+      for (const listener of [...languageListeners]) listener();
+    }
+
+    function subscribeLanguage(listener) {
+      languageListeners.add(listener);
+      return () => {
+        languageListeners.delete(listener);
+      };
+    }
+
+    function useLanguage() {
+      const [language, setCurrent] = React.useState(getLanguage);
+      React.useEffect(() => subscribeLanguage(() => setCurrent(getLanguage())), []);
+      return language;
+    }
+
+    function useTranslate() {
+      const language = useLanguage();
+      return (key) => translate(language, key);
+    }
 
     const SESSION_CODEC = {
       mode: 'strict',
@@ -354,6 +397,8 @@ window.__ModuleLoader__.load({
 [data-inkboard] .ib-spacer{flex:1}
 [data-inkboard] .ib-zoom{display:inline-flex;flex:none;align-items:center;justify-content:center;min-width:44px;height:28px;padding:0 4px;border:0;border-radius:7px;appearance:none;color:var(--dsw-alias-label-tertiary);background:transparent;font:inherit;font-size:10.5px;font-variant-numeric:tabular-nums;cursor:pointer;transition:color var(--ib-fast) var(--ib-ease),background-color var(--ib-fast) var(--ib-ease)}
 [data-inkboard] .ib-zoom:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
+[data-inkboard] .ib-lang{display:inline-flex;flex:none;align-items:center;justify-content:center;min-width:34px;height:28px;padding:0 8px;border:0;border-radius:7px;appearance:none;color:var(--dsw-alias-label-secondary);background:transparent;font:inherit;font-size:11px;cursor:pointer;transition:color var(--ib-fast) var(--ib-ease),background-color var(--ib-fast) var(--ib-ease)}
+[data-inkboard] .ib-lang:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
 [data-inkboard] .ib-canvas{position:relative;flex:1;min-height:0;overflow:hidden;outline:none;touch-action:none;cursor:default;background-image:radial-gradient(circle,color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent) 1px,transparent 1px)}
 [data-inkboard] .ib-canvas[data-mode="pen"],[data-inkboard] .ib-canvas[data-mode="erase"]{cursor:crosshair}
 [data-inkboard] .ib-canvas[data-mode="pen"]:active,[data-inkboard] .ib-canvas[data-mode="erase"]:active{cursor:crosshair}
@@ -1023,8 +1068,9 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function registerUi(ctx, t) {
+    function registerUi(ctx) {
       function BoardTab({ sessionId }) {
+        const t = useTranslate();
         const [board, setBoard] = React.useState(emptyBoard);
         const [status, setStatus] = React.useState('loading');
         const [loadError, setLoadError] = React.useState(null);
@@ -2187,6 +2233,7 @@ window.__ModuleLoader__.load({
               className: 'ib-tool',
               title: t(label),
               'aria-label': t(label),
+              'data-tool': label,
               onClick,
               ...extra,
             },
@@ -2245,6 +2292,18 @@ window.__ModuleLoader__.load({
           ),
           toolButton(IconPlus, 'tool.zoomIn', () => zoomAt(1.25)),
           toolButton(IconFit, 'tool.fit', fitAll),
+          h('span', { className: 'ib-sep' }),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'ib-lang',
+              title: t('lang.switch'),
+              'aria-label': t('lang.switch'),
+              onClick: () => setLanguage(getLanguage() === 'en' ? 'zh' : 'en'),
+            },
+            getLanguage() === 'en' ? t('lang.name.zh') : t('lang.name.en'),
+          ),
           h('span', { className: 'ib-spacer' }),
           h(
             'button',
@@ -2253,6 +2312,7 @@ window.__ModuleLoader__.load({
               className: 'ib-tool ib-danger',
               title: t('tool.delete'),
               'aria-label': t('tool.delete'),
+              'data-tool': 'tool.delete',
               disabled: selection.length === 0,
               onClick: removeSelection,
             },
@@ -2751,10 +2811,12 @@ window.__ModuleLoader__.load({
       }
 
       function BoardTitle() {
+        const t = useTranslate();
         return t('tab.title');
       }
 
       function HeaderButton() {
+        const t = useTranslate();
         return h(
           'button',
           {
@@ -2768,7 +2830,6 @@ window.__ModuleLoader__.load({
         );
       }
 
-      ctx.effect(() => ctx.locale.register(NS, { en: EN, zh: ZH }), 'inkboard: dictionaries');
       ctx.effect(() => {
         const style = document.createElement('style');
         style.dataset.plugin = 'inkboard';
@@ -2782,13 +2843,13 @@ window.__ModuleLoader__.load({
             id: TAB_ID,
             kind: TAB_KIND,
             keepMounted: true,
-            title: () => t('tab.title'),
+            title: () => translate(getLanguage(), 'tab.title'),
             guide: [
               {
                 id: 'board',
                 order: 10,
-                title: () => t('guide.title'),
-                description: () => t('guide.description'),
+                title: () => translate(getLanguage(), 'guide.title'),
+                description: () => translate(getLanguage(), 'guide.description'),
                 icon: IconBoard,
               },
             ],
@@ -2800,7 +2861,6 @@ window.__ModuleLoader__.load({
           {
             name: 'sidebar.right.pane.tab',
             key: TAB_ID,
-            locale: NS,
           },
           BoardTab,
         ),
@@ -2810,7 +2870,6 @@ window.__ModuleLoader__.load({
           {
             name: 'sidebar.right.pane.tab.title',
             key: TAB_ID,
-            locale: NS,
           },
           BoardTitle,
         ),
@@ -2821,7 +2880,6 @@ window.__ModuleLoader__.load({
             name: 'conversation.session.header.utilities',
             id: 'inkboard',
             order: -6,
-            locale: NS,
           },
           HeaderButton,
         ),
@@ -2829,11 +2887,11 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['remote', 'slots', 'locale', 'sidebarRightTabs', 'sidebarRight'],
+      inject: ['remote', 'slots', 'sidebarRightTabs', 'sidebarRight'],
       async apply(ctx) {
         const unmountRemote = await ctx.remote.$mount(REMOTE);
         const ui = ctx.inject(['remote.inkboard'], (inner) => {
-          registerUi(inner, inner.locale.bind(NS));
+          registerUi(inner);
         });
         try {
           await ui;
