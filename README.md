@@ -4,4 +4,4 @@ Inkboard 是 DeepSeek Harness 的插件，在右侧侧边栏里放一块思考�
 
 画板按项目保存，同一项目里打开的每个会话共用一块画板。画板数据存放在 profile 目录里，不放进项目本身。
 
-安装：运行 dsh plugin --profile web add github:arctwind/inkboard，把 web 换成你自己的 profile 名。DSH 会把插件写进这个 profile 的依赖和 bundles，重启后右侧栏就会出现画板。
+安装：运行 dsh plugin --profile web add github:arctwind/inkboard，装完重启 DSH Web 并刷新页面，右侧栏的标签里会多出画板。命令行里没有 dsh 的话，换成 npx -y @deepseek-ai/dsh plugin --profile web add github:arctwind/inkboard 也一样。
