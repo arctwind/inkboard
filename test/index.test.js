@@ -216,6 +216,21 @@ describe('board summary text', () => {
     assert.ok(text.includes('code:\n  - id: "c1"\n    text: |-\n      FUNCTION main()\n        A = 1\n      END'));
   });
 
+  it('writes a loop as a while and keeps a count for its condition', () => {
+    const text = renderBoardText(normalizeBoard({
+      codes: [{
+        id: 'c1',
+        blocks: [{
+          id: 'l1',
+          type: 'loop',
+          cond: '3 times',
+          body: [{ id: 'a1', type: 'action', text: 'A = 1' }],
+        }],
+      }],
+    }));
+    assert.ok(text.includes('WHILE 3 times\n        A = 1\n      END'));
+  });
+
   it('summarizes the board pointer without its content', () => {
     const pointer = renderBoardPointer(normalizeBoard(sampleBoard()));
     assert.ok(pointer.includes('2 blocks'));
@@ -237,6 +252,7 @@ describe('board svg rendering', () => {
     assert.ok(svg.includes('<polyline points="0,0 40,10 80,0"'));
     assert.ok(svg.includes('marker-end="url(#ib-arrow)"'));
     assert.ok(svg.includes('a &lt; b &amp; c'));
+    assert.ok(!plainText(svg).includes('ACTION '), 'action lines read as plain statements');
     assert.ok(!svg.includes('+ ELSE'), 'editor-only add affordances stay out of the model image');
   });
 
@@ -256,6 +272,22 @@ describe('board svg rendering', () => {
     assert.ok(plainText(svg).includes('FUNCTION main()'));
     assert.ok(svg.includes('#8ce99a'));
     assert.ok(svg.includes('A = 1'));
+  });
+
+  it('draws a loop block as a while', () => {
+    const board = normalizeBoard({
+      codes: [{
+        id: 'c1',
+        blocks: [{
+          id: 'l1',
+          type: 'loop',
+          cond: '3 times',
+          body: [{ id: 'a1', type: 'action', text: 'A = 1' }],
+        }],
+      }],
+    });
+    const svg = renderBoardSvg(board);
+    assert.ok(plainText(svg).includes('WHILE 3 times'));
   });
 
   it('paints each nested code block with its own paper', () => {

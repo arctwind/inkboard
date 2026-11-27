@@ -61,11 +61,11 @@ window.__ModuleLoader__.load({
       'tool.addNote': 'Add note',
       'tool.addAction': 'Add action',
       'tool.addIf': 'Add if',
-      'tool.addLoop': 'Add repeat',
+      'tool.addLoop': 'Add while',
       'tool.addFunction': 'Add function',
       'block.action': 'Action',
       'block.if': 'If',
-      'block.loop': 'Repeat',
+      'block.loop': 'While',
       'block.function': 'Function',
       'block.then': 'then',
       'block.else': 'else',
@@ -111,11 +111,11 @@ window.__ModuleLoader__.load({
       'tool.addNote': '添加便签',
       'tool.addAction': '添加动作',
       'tool.addIf': '添加如果',
-      'tool.addLoop': '添加重复',
+      'tool.addLoop': '添加循环',
       'tool.addFunction': '添加函数',
       'block.action': '动作',
       'block.if': '如果',
-      'block.loop': '重复',
+      'block.loop': '当',
       'block.function': '函数',
       'block.then': '那么',
       'block.else': '否则',
@@ -484,7 +484,6 @@ window.__ModuleLoader__.load({
 [data-inkboard] .ib-block-head{display:flex;align-items:center;gap:4px;height:${CODE.row}px;padding:0 6px;font-size:12px}
 [data-inkboard] .ib-block-key{flex:none;color:color-mix(in srgb,var(--ib-ink) 55%,transparent)}
 [data-inkboard] .ib-block-head > .ib-block-key:first-of-type{color:var(--ib-key);font-weight:600}
-[data-inkboard] .ib-block-action > .ib-block-key{color:var(--ib-key);font-weight:600}
 [data-inkboard] .ib-block-input{flex:1;min-width:0;height:24px;padding:0 2px;border:0;border-radius:4px;outline:none;background:transparent;color:inherit;font:inherit;font-size:12px;transition:background-color var(--ib-fast) var(--ib-ease),box-shadow var(--ib-fast) var(--ib-ease)}
 [data-inkboard] .ib-block-input::placeholder{color:color-mix(in srgb,var(--ib-ink) 45%,transparent)}
 [data-inkboard] .ib-block-input:focus{background:color-mix(in srgb,var(--ib-ink) 8%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ib-ink) 25%,transparent)}
@@ -2586,7 +2585,6 @@ window.__ModuleLoader__.load({
               'div',
               { key: block.id, className: 'ib-block ib-block-action', ...rowProps },
               blockHandle(codeId, path, index, block),
-              h('span', { key: 'key', className: 'ib-block-key' }, t('block.action')),
               blockInput(block, codeId, path, index, 'text', 'block.actionPlaceholder'),
               blockTools(codeId, path, index),
             );

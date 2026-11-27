@@ -576,6 +576,31 @@ describe('pseudocode tools and editing', () => {
     ]);
   });
 
+  it('names the loop block while and lets it hold a count', async () => {
+    const board = await readyBoard();
+    let tree = step(board);
+    assert.equal(codeToolOf(tree, 'loop').props['aria-label'], 'Add while');
+
+    clickCodeTool(board, tree, 'loop');
+    tree = step(board);
+    assert.ok(text(tree).includes('While'));
+    blockInputs(tree)[0].props.onChange({ target: { value: '3 times' } });
+    await flushSaves(board);
+    assert.equal(latestSave(board).board.codes[0].blocks[0].cond, '3 times');
+  });
+
+  it('renders an action row as a bare statement without a keyword', async () => {
+    const board = await readyBoard();
+    let tree = step(board);
+    clickCodeTool(board, tree, 'action');
+    tree = step(board);
+
+    const row = find(tree, (element) => element.props?.className === 'ib-block ib-block-action');
+    assert.ok(row);
+    assert.equal(find(row, (element) => element.props?.className === 'ib-block-key'), undefined);
+    assert.equal(blockInputs(tree)[0].props.placeholder, 'do something');
+  });
+
   it('places action and if nodes from the toolbar and focuses each new block', async () => {
     const board = await readyBoard();
     let tree = step(board);

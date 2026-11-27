@@ -44,7 +44,7 @@ function pseudocode(blocks, indent) {
       lines.push(...pseudocode(block.body, `${indent}  `));
       lines.push(`${indent}END`);
     } else {
-      lines.push(`${indent}REPEAT ${block.cond || '…'}`);
+      lines.push(`${indent}WHILE ${block.cond || '…'}`);
       lines.push(...pseudocode(block.body, `${indent}  `));
       lines.push(`${indent}END`);
     }

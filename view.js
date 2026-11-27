@@ -191,7 +191,7 @@ export function renderBoardSvg(board) {
 function codeLabel(block) {
   if (block.type === 'if') return ['IF', `${block.cond || '…'} THEN`];
   if (block.type === 'function') return ['FUNCTION', block.name || '…'];
-  return ['REPEAT', block.cond || '…'];
+  return ['WHILE', block.cond || '…'];
 }
 
 function codeText(x, y, keyword, value, tone, width) {
@@ -225,7 +225,7 @@ function renderCodeBlock(block, x, y, width, nested) {
     : '';
   parts.push(`<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${tone.paper}"/>`);
   if (block.type === 'action') {
-    parts.push(codeText(x + 9, y + CODE.row / 2 + 4, 'ACTION', block.text, tone, width));
+    parts.push(codeText(x + 9, y + CODE.row / 2 + 4, null, block.text, tone, width));
     if (outline !== '') parts.push(outline);
     return parts;
   }
