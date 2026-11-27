@@ -250,7 +250,7 @@ describe('board svg rendering', () => {
     });
     const svg = renderBoardSvg(board);
     assert.ok(svg.includes('FUNCTION main()'));
-    assert.ok(svg.includes('#3fb950'));
+    assert.ok(svg.includes('#15803d'));
     assert.ok(svg.includes('A = 1'));
   });
 

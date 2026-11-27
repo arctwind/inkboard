@@ -1324,6 +1324,6 @@ describe('rendering geometry', () => {
     const segmentElement = find(tree, (element) => element.props?.['data-kind'] === 'code');
     assert.ok(segmentElement);
     assert.equal(segmentElement.props.style.width, 300);
-    assert.equal(segmentElement.props.style.height, codeHeight(codes[0]));
+    assert.equal(segmentElement.props.style.minHeight, codeHeight(codes[0]));
   });
 });

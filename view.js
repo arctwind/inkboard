@@ -12,11 +12,11 @@ const NOTE_FILL = '#fff8c5';
 const NOTE_BORDER = '#d4a72c';
 const LINK_COLOR = '#57606a';
 const SANS = 'Noto Sans, sans-serif';
-const CODE = { row: 30, add: 20, gap: 2, spine: 14, footer: 10, stackPad: 4, elseAdd: 22 };
-const ACTION_COLOR = '#4c97ff';
-const IF_COLOR = '#ffab19';
-const LOOP_COLOR = '#9966ff';
-const FUNCTION_COLOR = '#3fb950';
+const CODE = { row: 30, slot: 18, gap: 0, spine: 14, footer: 10, stackPad: 0, elseAdd: 20 };
+const ACTION_COLOR = '#3b6fd8';
+const IF_COLOR = '#b45309';
+const LOOP_COLOR = '#7452d6';
+const FUNCTION_COLOR = '#15803d';
 
 function charWidth(character) {
   const code = character.codePointAt(0);
@@ -67,7 +67,7 @@ function codeBlockHeight(block) {
 }
 
 function codeStackHeight(blocks) {
-  let height = CODE.stackPad * 2 + CODE.add;
+  let height = CODE.stackPad * 2 + (blocks.length === 0 ? CODE.slot : 0);
   for (const block of blocks) height += codeBlockHeight(block) + CODE.gap;
   return height;
 }
@@ -196,12 +196,12 @@ function renderCodeBlock(block, x, y, width) {
   const height = codeBlockHeight(block);
   if (block.type === 'action') {
     return [
-      `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="6" fill="${ACTION_COLOR}"/>`,
+      `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${ACTION_COLOR}"/>`,
       `<text x="${x + 8}" y="${y + CODE.row / 2 + 4}" font-family="${SANS}" font-size="${TEXT.size}" fill="#ffffff">${escapeXml(fitText(block.text, width - 16))}</text>`,
     ];
   }
   const color = block.type === 'if' ? IF_COLOR : block.type === 'function' ? FUNCTION_COLOR : LOOP_COLOR;
-  const parts = [`<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="6" fill="${color}"/>`];
+  const parts = [`<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${color}"/>`];
   parts.push(`<text x="${x + 8}" y="${y + CODE.row / 2 + 4}" font-family="${SANS}" font-size="${TEXT.size}" fill="#ffffff">${escapeXml(fitText(blockLabel(block), width - 16))}</text>`);
   let cursor = y + CODE.row;
   const sections = block.type === 'if'
