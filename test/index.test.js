@@ -1,21 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import sharp from 'sharp';
 import { apply } from '../index.js';
 import { normalizeBoard } from '../board.js';
-import { renderBoardPointer, renderBoardText } from '../text.js';
-import { renderBoardSvg } from '../view.js';
-
-function plainText(svg) {
-  return svg.replaceAll(/<[^>]*>/g, '');
-}
+import { sampleBoard } from './sample-board.js';
 
 function fakeContext(directory, { attachments, llm } = {}) {
   const provided = {};
   const tools = [];
+  const effects = [];
   let context;
   const ctx = {
     get: (name) => {
@@ -27,7 +23,11 @@ function fakeContext(directory, { attachments, llm } = {}) {
     provide: (name, service) => {
       provided[name] = service;
     },
-    effect: (effect) => effect(),
+    effect: (effect) => {
+      const cleanup = effect();
+      effects.push(cleanup);
+      return cleanup;
+    },
     systemPrompt: {
       context: (value) => {
         context = value;
@@ -41,7 +41,14 @@ function fakeContext(directory, { attachments, llm } = {}) {
     },
   };
   apply(ctx);
-  return { service: provided.inkboard, context, tools };
+  return {
+    service: provided.inkboard,
+    context,
+    tools,
+    dispose() {
+      for (const cleanup of effects.reverse()) cleanup();
+    },
+  };
 }
 
 function session(id, origin = 'user', project = '/work/project') {
@@ -58,283 +65,14 @@ async function boardDirectory(t) {
   return directory;
 }
 
-function sampleBoard() {
-  return {
-    version: 2,
-    blocks: [
-      { id: 'b', kind: 'decision', x: 200, y: 40, w: 200, text: 'Is the input valid?' },
-      { id: 'a', kind: 'process', x: 20, y: 20, w: 200, text: 'Receive request' },
-    ],
-    links: [{ id: 'e1', from: 'a', to: 'b' }],
-    codes: [{
-      id: 'c1',
-      x: 20,
-      y: 200,
-      w: 300,
-      blocks: [{
-        id: 'b1',
-        type: 'if',
-        cond: 'valid',
-        then: [{ id: 'b2', type: 'action', text: 'ship it' }],
-        else: [{ id: 'b3', type: 'action', text: 'reject' }],
-      }],
-    }],
-    strokes: [{ id: 's1', points: [0, 0, 40, 10, 80, 0], width: 2.5 }],
-  };
+async function boardFiles(directory) {
+  return readdir(join(directory, 'inkboard'));
 }
-
-describe('board normalization', () => {
-  it('clamps blocks, codes, and strokes and drops invalid links', () => {
-    const board = normalizeBoard({
-      blocks: [
-        { id: 'n1', kind: 'decision', x: 999999, y: -999999, w: 9999, text: 'a'.repeat(5000) },
-        { id: 'n1', kind: 'note', x: 0, y: 0, w: 180, text: 'duplicate' },
-        { id: 'n2', kind: 'unknown', x: 'bad', y: 4, w: 10, text: 5 },
-        { id: '', kind: 'note' },
-        null,
-      ],
-      links: [
-        { id: 'e1', from: 'n1', to: 'n2' },
-        { id: 'e1', from: 'n2', to: 'n1' },
-        { from: 'n1', to: 'n2' },
-        { id: 'e3', from: 'n2', to: 'n2' },
-        { id: 'e4', from: 'n1', to: 'missing' },
-      ],
-      codes: [{ id: 'c1', x: 0, y: 0, w: 9999, text: 'x'.repeat(9000), kind: 'note' }],
-      strokes: [
-        { id: 's1', points: [0, 0, 10, 'bad', 20, 20], width: 999 },
-        { id: 's2', points: [0, 0], width: 2 },
-        { id: 's1', points: [1, 1, 2, 2], width: 2 },
-      ],
-    });
-
-    assert.equal(board.version, 2);
-    assert.deepEqual(board.blocks.map((block) => block.id), ['n1', 'n2']);
-    assert.equal(board.blocks[0].x, 1024);
-    assert.equal(board.blocks[0].y, -1024);
-    assert.equal(board.blocks[0].w, 480);
-    assert.equal(board.blocks[0].text.length, 4000);
-    assert.equal(board.blocks[1].kind, 'process');
-    assert.equal(board.blocks[1].w, 120);
-    assert.deepEqual(
-      board.links.map((link) => [link.from, link.to]),
-      [['n1', 'n2'], ['n2', 'n1']],
-    );
-    assert.equal(new Set(board.links.map((link) => link.id)).size, board.links.length);
-    assert.equal(board.codes[0].w, 640);
-    assert.equal(board.codes[0].blocks.length, 1);
-    assert.equal(board.codes[0].blocks[0].type, 'action');
-    assert.equal(board.codes[0].blocks[0].text.length, 500);
-    assert.deepEqual(board.strokes, [{ id: 's1', points: [0, 0, 20, 20], width: 24 }]);
-  });
-
-  it('clamps the code block tree and keeps else optional', () => {
-    const board = normalizeBoard({
-      codes: [{
-        id: 'c1',
-        blocks: [
-          { id: 'b1', type: 'action', text: 'x'.repeat(600) },
-          { id: 'b2', type: 'if', cond: 'ok', then: [{ id: 'b3', type: 'action', text: 'go' }], else: 'bad' },
-          { id: 'b4', type: 'unknown' },
-          { id: 'b2', type: 'loop', cond: 'dup', body: [] },
-        ],
-      }],
-    });
-    const blocks = board.codes[0].blocks;
-    assert.deepEqual(blocks.map((block) => block.id), ['b1', 'b2']);
-    assert.equal(blocks[0].text.length, 500);
-    assert.equal(blocks[1].else, null);
-    assert.equal(blocks[1].then[0].text, 'go');
-  });
-
-  it('keeps a function block with its signature and body', () => {
-    const board = normalizeBoard({
-      codes: [{
-        id: 'c1',
-        blocks: [{
-          id: 'f1',
-          type: 'function',
-          name: 'main()',
-          body: [
-            { id: 'a1', type: 'action', text: 'A = 1' },
-            { id: 'f2', type: 'function', name: 'inner()', body: [] },
-          ],
-        }],
-      }],
-    });
-    assert.deepEqual(board.codes[0].blocks[0], {
-      id: 'f1',
-      type: 'function',
-      name: 'main()',
-      body: [
-        { id: 'a1', type: 'action', text: 'A = 1' },
-        { id: 'f2', type: 'function', name: 'inner()', body: [] },
-      ],
-    });
-  });
-
-  it('migrates version 1 nodes and edges to blocks and links', () => {
-    const board = normalizeBoard({
-      version: 1,
-      nodes: [
-        { id: 'n1', kind: 'process', x: 0, y: 0, w: 200, text: 'Start' },
-        { id: 'n2', kind: 'note', x: 0, y: 120, w: 180, text: 'End' },
-      ],
-      edges: [{ id: 'e1', from: 'n1', to: 'n2' }],
-    });
-    assert.equal(board.version, 2);
-    assert.deepEqual(board.blocks.map((block) => block.id), ['n1', 'n2']);
-    assert.deepEqual(board.links, [{ id: 'e1', from: 'n1', to: 'n2' }]);
-    assert.deepEqual(board.codes, []);
-    assert.deepEqual(board.strokes, []);
-  });
-});
-
-describe('board summary text', () => {
-  it('emits YAML blocks, links, and pseudocode, and points strokes at the view tool', () => {
-    const text = renderBoardText(normalizeBoard(sampleBoard()));
-    assert.match(text, /^Thinking board: 2 blocks, 1 link, 1 pseudocode block, 1 pen stroke\./);
-    assert.ok(text.includes('call inkboard_view'));
-    assert.ok(text.includes('blocks:\n  - id: "a"\n    kind: process\n    text: "Receive request"'));
-    assert.ok(text.includes('links:\n  - from: "a"\n    to: "b"'));
-    assert.ok(text.includes('code:\n  - id: "c1"\n    text: |-\n      IF valid THEN\n        ship it\n      ELSE\n        reject\n      END'));
-    assert.equal(renderBoardText(normalizeBoard({})), 'The board is empty.');
-  });
-
-  it('writes a function as a named container', () => {
-    const text = renderBoardText(normalizeBoard({
-      codes: [{
-        id: 'c1',
-        blocks: [{
-          id: 'f1',
-          type: 'function',
-          name: 'main()',
-          body: [{ id: 'a1', type: 'action', text: 'A = 1' }],
-        }],
-      }],
-    }));
-    assert.ok(text.includes('code:\n  - id: "c1"\n    text: |-\n      FUNCTION main()\n        A = 1\n      END'));
-  });
-
-  it('writes a loop as a while and keeps a count for its condition', () => {
-    const text = renderBoardText(normalizeBoard({
-      codes: [{
-        id: 'c1',
-        blocks: [{
-          id: 'l1',
-          type: 'loop',
-          cond: '3 times',
-          body: [{ id: 'a1', type: 'action', text: 'A = 1' }],
-        }],
-      }],
-    }));
-    assert.ok(text.includes('WHILE 3 times\n        A = 1\n      END'));
-  });
-
-  it('summarizes the board pointer without its content', () => {
-    const pointer = renderBoardPointer(normalizeBoard(sampleBoard()));
-    assert.ok(pointer.includes('2 blocks'));
-    assert.ok(pointer.includes('inkboard_read'));
-    assert.ok(pointer.includes('inkboard_view'));
-    assert.ok(!pointer.includes('Receive request'));
-    assert.equal(renderBoardPointer(normalizeBoard({})), '');
-  });
-});
-
-describe('board svg rendering', () => {
-  it('draws cards, links, and strokes', () => {
-    const board = normalizeBoard(sampleBoard());
-    board.blocks.push({ id: 'x', kind: 'note', x: 0, y: 400, w: 200, text: 'a < b & c' });
-    const svg = renderBoardSvg(board);
-    assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
-    assert.ok(svg.includes('Receive request'));
-    assert.ok(plainText(svg).includes('IF valid THEN'));
-    assert.ok(svg.includes('<polyline points="0,0 40,10 80,0"'));
-    assert.ok(svg.includes('marker-end="url(#ib-arrow)"'));
-    assert.ok(svg.includes('a &lt; b &amp; c'));
-    assert.ok(!plainText(svg).includes('ACTION '), 'action lines read as plain statements');
-    assert.ok(!svg.includes('+ ELSE'), 'editor-only add affordances stay out of the model image');
-  });
-
-  it('draws a function block as a container', () => {
-    const board = normalizeBoard({
-      codes: [{
-        id: 'c1',
-        blocks: [{
-          id: 'f1',
-          type: 'function',
-          name: 'main()',
-          body: [{ id: 'a1', type: 'action', text: 'A = 1' }],
-        }],
-      }],
-    });
-    const svg = renderBoardSvg(board);
-    assert.ok(plainText(svg).includes('FUNCTION main()'));
-    assert.ok(svg.includes('#8ce99a'));
-    assert.ok(svg.includes('A = 1'));
-  });
-
-  it('draws a loop block as a while', () => {
-    const board = normalizeBoard({
-      codes: [{
-        id: 'c1',
-        blocks: [{
-          id: 'l1',
-          type: 'loop',
-          cond: '3 times',
-          body: [{ id: 'a1', type: 'action', text: 'A = 1' }],
-        }],
-      }],
-    });
-    const svg = renderBoardSvg(board);
-    assert.ok(plainText(svg).includes('WHILE 3 times'));
-  });
-
-  it('paints each nested code block with its own paper', () => {
-    const board = normalizeBoard({
-      codes: [{
-        id: 'c1',
-        blocks: [{
-          id: 'i1',
-          type: 'if',
-          cond: 'ok',
-          then: [{
-            id: 'l1',
-            type: 'loop',
-            cond: 'twice',
-            body: [{ id: 'a1', type: 'action', text: 'step' }],
-          }],
-          else: null,
-        }],
-      }],
-    });
-    const svg = renderBoardSvg(board);
-    for (const paper of ['#ffc078', '#d0bfff', '#74c0fc']) {
-      assert.ok(svg.includes(`fill="${paper}"`), `nested card is missing ${paper}`);
-    }
-  });
-
-  it('always frames the fixed sheet', () => {
-    const board = normalizeBoard({
-      blocks: [{ id: 'a', kind: 'process', x: 0, y: 0, w: 200, text: 'A' }],
-      strokes: [{ id: 's', points: [500, 500, 510, 510], width: 2 }],
-    });
-    const svg = renderBoardSvg(board);
-    assert.match(svg, /width="2048" height="2048"/);
-    assert.match(svg, /viewBox="-1024 -1024 2048 2048"/);
-  });
-
-  it('draws an empty board as a blank sheet', () => {
-    const svg = renderBoardSvg(normalizeBoard({}));
-    assert.match(svg, /viewBox="-1024 -1024 2048 2048"/);
-    assert.ok(svg.includes('<rect x="-1024" y="-1024" width="2048" height="2048" fill="#ffffff"/>'));
-  });
-});
 
 describe('board storage', () => {
   it('keeps one board per project', async (t) => {
     const directory = await boardDirectory(t);
-    const { service } = fakeContext(directory);
+    const { service, dispose } = fakeContext(directory);
     const saved = await service.save(session('one'), null, sampleBoard());
     const loaded = await service.load(session('two'));
 
@@ -342,20 +80,22 @@ describe('board storage', () => {
     assert.equal(loaded.board.blocks.length, 2);
     assert.equal(loaded.board.strokes.length, 1);
     assert.deepEqual((await service.load(session('three', 'user', '/work/other'))).board.blocks, []);
+    dispose();
   });
 
   it('shares one fallback board between sessions without a project', async (t) => {
     const directory = await boardDirectory(t);
-    const { service } = fakeContext(directory);
+    const { service, dispose } = fakeContext(directory);
     const bare = (id) => ({ id, header: { origin: 'user' } });
     const saved = await service.save(bare('one'), null, sampleBoard());
 
     assert.deepEqual((await service.load(bare('two'))).board, saved.board);
+    dispose();
   });
 
   it('carries the project board in the context pointer', async (t) => {
     const directory = await boardDirectory(t);
-    const { service, context } = fakeContext(directory);
+    const { service, context, dispose } = fakeContext(directory);
 
     assert.equal(context.name, 'inkboard:board');
     assert.equal(context.interpolate, false);
@@ -366,13 +106,68 @@ describe('board storage', () => {
     assert.equal(context.text({ agent: { session: session('other', 'user', '/work/other') } }), '');
     assert.equal(context.text({ agent: { session: session('one', 'subagent') } }), '');
     assert.equal(context.text({}), '');
+    dispose();
+  });
+
+  it('writes the board to disk when the plugin stops and reloads it', async (t) => {
+    const directory = await boardDirectory(t);
+    const first = fakeContext(directory);
+    const edit = first.tools.find((tool) => tool.name === 'inkboard_edit');
+    await edit.execute({
+      ops: [{ op: 'add_block', id: 'n1', kind: 'process', x: 0, y: 0, text: 'Persisted' }],
+    }, execFor('one'));
+    first.dispose();
+
+    assert.equal((await boardFiles(directory)).length, 1);
+
+    const second = fakeContext(directory);
+    const read = second.tools.find((tool) => tool.name === 'inkboard_read');
+    const result = await read.execute({}, execFor('one'));
+    assert.ok(result.text.includes('Persisted'));
+    second.dispose();
+  });
+
+  it('starts empty when the board file is unreadable', async (t) => {
+    const directory = await boardDirectory(t);
+    const first = fakeContext(directory);
+    await first.service.save(session('one'), null, sampleBoard());
+    first.dispose();
+
+    const [file] = await boardFiles(directory);
+    await writeFile(join(directory, 'inkboard', file), '{not json');
+
+    const second = fakeContext(directory);
+    const loaded = await second.service.load(session('one'));
+    assert.equal(loaded.board.version, 2);
+    assert.deepEqual(loaded.board.blocks, []);
+    second.dispose();
+  });
+
+  it('removes the temporary file when the write fails', async (t) => {
+    const directory = await boardDirectory(t);
+    const first = fakeContext(directory);
+    await first.service.save(session('one'), null, sampleBoard());
+    first.dispose();
+
+    const boardPath = join(directory, 'inkboard');
+    const [file] = await boardFiles(directory);
+    await rm(join(boardPath, file));
+    await mkdir(join(boardPath, file));
+
+    const second = fakeContext(directory);
+    const edit = second.tools.find((tool) => tool.name === 'inkboard_edit');
+    await edit.execute({ ops: [{ op: 'add_block', kind: 'process', text: 'pending' }] }, execFor('one'));
+    assert.throws(() => second.dispose());
+
+    const leftovers = (await boardFiles(directory)).filter((name) => name.endsWith('.tmp'));
+    assert.deepEqual(leftovers, []);
   });
 });
 
 describe('read tool', () => {
   it('returns the structured board of the running project', async (t) => {
     const directory = await boardDirectory(t);
-    const { service, tools } = fakeContext(directory);
+    const { service, tools, dispose } = fakeContext(directory);
     const read = tools.find((tool) => tool.name === 'inkboard_read');
     assert.ok(read);
 
@@ -383,6 +178,7 @@ describe('read tool', () => {
     assert.ok(result.text.includes('IF valid THEN'));
     assert.equal((await read.execute({}, execFor('three', '/work/other'))).text, 'The board is empty.');
     assert.deepEqual(read.output.render({}, result), [{ type: 'text', text: result.text }]);
+    dispose();
   });
 });
 
@@ -404,7 +200,7 @@ describe('view tool', () => {
         };
       },
     };
-    const { service, tools } = fakeContext(directory, { attachments });
+    const { service, tools, dispose } = fakeContext(directory, { attachments });
     const view = tools.find((tool) => tool.name === 'inkboard_view');
     assert.ok(view);
 
@@ -428,23 +224,34 @@ describe('view tool', () => {
       if (pixels[index] < 240 || pixels[index + 1] < 240 || pixels[index + 2] < 240) inked += 1;
     }
     assert.ok(inked > 200, `expected visible drawing, found ${inked} inked pixels`);
+    dispose();
   });
 
   it('refuses models without image input', async (t) => {
     const directory = await boardDirectory(t);
     const llm = { resolveModelInfo: async () => ({ inputModalities: ['text'] }) };
     const attachments = { saveImage: async () => assert.fail('must not save an image for a text-only model') };
-    const { service, tools } = fakeContext(directory, { attachments, llm });
+    const { service, tools, dispose } = fakeContext(directory, { attachments, llm });
     await service.save(session('one'), null, sampleBoard());
     const view = tools.find((tool) => tool.name === 'inkboard_view');
     await assert.rejects(() => view.execute({}, execFor('one')), /does not declare image input/);
+    dispose();
+  });
+
+  it('needs the attachment service to return the image', async (t) => {
+    const directory = await boardDirectory(t);
+    const { service, tools, dispose } = fakeContext(directory);
+    await service.save(session('one'), null, sampleBoard());
+    const view = tools.find((tool) => tool.name === 'inkboard_view');
+    await assert.rejects(() => view.execute({}, execFor('one')), /needs the attachment service/);
+    dispose();
   });
 });
 
 describe('edit tool', () => {
   it('changes the shared project board for every session', async (t) => {
     const directory = await boardDirectory(t);
-    const { service, context, tools } = fakeContext(directory);
+    const { service, context, tools, dispose } = fakeContext(directory);
     const edit = tools.find((tool) => tool.name === 'inkboard_edit');
     assert.ok(edit);
 
@@ -467,11 +274,12 @@ describe('edit tool', () => {
     const loaded = await service.load(session('two'));
     assert.equal(loaded.board.links.length, 1);
     assert.ok(loaded.rev > 0);
+    dispose();
   });
 
   it('rejects a call that names a missing block', async (t) => {
     const directory = await boardDirectory(t);
-    const { tools } = fakeContext(directory);
+    const { tools, dispose } = fakeContext(directory);
     const edit = tools.find((tool) => tool.name === 'inkboard_edit');
 
     await assert.rejects(
@@ -486,11 +294,12 @@ describe('edit tool', () => {
 
     const read = tools.find((tool) => tool.name === 'inkboard_read');
     assert.equal((await read.execute({}, execFor('one'))).text, 'The board is empty.');
+    dispose();
   });
 
   it('fills in ids for pseudocode blocks left anonymous', async (t) => {
     const directory = await boardDirectory(t);
-    const { tools } = fakeContext(directory);
+    const { tools, dispose } = fakeContext(directory);
     const edit = tools.find((tool) => tool.name === 'inkboard_edit');
     const read = tools.find((tool) => tool.name === 'inkboard_read');
 
@@ -499,24 +308,29 @@ describe('edit tool', () => {
         op: 'add_code',
         x: 0,
         y: 0,
-        blocks: [{
-          type: 'function',
-          name: 'main()',
-          body: [{ type: 'action', text: 'A = 1' }],
-        }],
+        blocks: [
+          { type: 'function', name: 'main()', body: [{ type: 'action', text: 'A = 1' }] },
+          { type: 'if', cond: 'ok', then: [{ type: 'action', text: 'ship' }], else: [{ type: 'action', text: 'reject' }] },
+          { type: 'loop', cond: 'twice', body: [{ type: 'action', text: 'again' }] },
+        ],
       }],
     }, execFor('one'));
 
     const text = (await read.execute({}, execFor('one'))).text;
     assert.match(text, /FUNCTION main\(\)/);
+    assert.match(text, /IF ok THEN/);
+    assert.match(text, /ELSE/);
+    assert.match(text, /WHILE twice/);
     assert.match(text, /A = 1/);
+    assert.match(text, /again/);
+    dispose();
   });
 });
 
 describe('saving from the client', () => {
   it("keeps an edit the model made from another session", async (t) => {
     const directory = await boardDirectory(t);
-    const { service, tools } = fakeContext(directory);
+    const { service, tools, dispose } = fakeContext(directory);
     const base = normalizeBoard(sampleBoard());
     await service.save(session('one'), null, base);
 
@@ -534,14 +348,34 @@ describe('saving from the client', () => {
     const ids = saved.board.blocks.map((block) => block.id).sort();
     assert.deepEqual(ids, ['a', 'b', 'm1', 'mine']);
     assert.deepEqual(saved.board.links, base.links);
+    dispose();
   });
 
   it('replaces the board when the client sends no edit base', async (t) => {
     const directory = await boardDirectory(t);
-    const { service } = fakeContext(directory);
+    const { service, dispose } = fakeContext(directory);
     const saved = await service.save(session('one'), sampleBoard());
 
     assert.equal(saved.board.blocks.length, 2);
     assert.equal((await service.load(session('one'))).board.strokes.length, 1);
+    dispose();
+  });
+
+  it('adds the code cards and strokes a client draws', async (t) => {
+    const directory = await boardDirectory(t);
+    const { service, dispose } = fakeContext(directory);
+    const base = normalizeBoard({});
+    await service.save(session('one'), null, base);
+
+    const next = normalizeBoard({
+      codes: [{ id: 'c1', x: 10, y: 20, w: 300, blocks: [{ id: 'b1', type: 'action', text: 'A = 1' }] }],
+      strokes: [{ id: 's1', points: [0, 0, 10, 10], width: 2.5 }],
+    });
+    const saved = await service.save(session('one'), JSON.stringify(base), next);
+
+    assert.equal(saved.board.codes.length, 1);
+    assert.equal(saved.board.codes[0].blocks[0].text, 'A = 1');
+    assert.deepEqual(saved.board.strokes[0].points, [0, 0, 10, 10]);
+    dispose();
   });
 });

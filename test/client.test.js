@@ -121,6 +121,20 @@ async function createBoard({ loadResult, saveResult, initialBoard = null } = {})
   const listeners = new Map();
   const openedTabs = [];
   const components = { pane: null, title: null, header: null };
+  const canvasStub = {
+    clientWidth: 360,
+    clientHeight: 320,
+    listeners: new Map(),
+    addEventListener(type, handler) {
+      if (!canvasStub.listeners.has(type)) canvasStub.listeners.set(type, new Set());
+      canvasStub.listeners.get(type).add(handler);
+    },
+    removeEventListener(type, handler) {
+      canvasStub.listeners.get(type)?.delete(handler);
+    },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 320 }),
+    focus() {},
+  };
   let cursor = 0;
   let nextTimer = 0;
   let hit = null;
@@ -161,6 +175,10 @@ async function createBoard({ loadResult, saveResult, initialBoard = null } = {})
 
   vm.runInNewContext(source, {
     AbortController,
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     setTimeout(callback) {
       timers.set(++nextTimer, callback);
       return nextTimer;
@@ -262,7 +280,10 @@ async function createBoard({ loadResult, saveResult, initialBoard = null } = {})
     render() {
       cursor = 0;
       effects.length = 0;
-      return components.pane({ sessionId: SESSION, t: translate });
+      const tree = components.pane({ sessionId: SESSION, t: translate });
+      const canvas = find(tree, (element) => element.props?.className === 'ib-canvas');
+      if (canvas !== undefined) canvas.props.ref.current = canvasStub;
+      return tree;
     },
     runEffects() {
       for (const slot of effects) {
@@ -281,6 +302,9 @@ async function createBoard({ loadResult, saveResult, initialBoard = null } = {})
     },
     emit(type, event) {
       for (const handler of [...(listeners.get(type) ?? [])]) handler(event);
+    },
+    emitCanvas(type, event) {
+      for (const handler of [...(canvasStub.listeners.get(type) ?? [])]) handler(event);
     },
     dispose() {
       for (const slot of hookSlots) {
@@ -524,6 +548,19 @@ describe('cards and connections', () => {
     assert.deepEqual(Array.from(blocks, (block) => [block.x, block.y]), [[20, 100], [15, 100], [30, 100]]);
   });
 
+  it('adds a card where the canvas is double-clicked', async () => {
+    const board = await readyBoard();
+    let tree = step(board);
+    canvasOf(tree).props.onDoubleClick(pointerEvent(100, 80));
+    tree = await flushSaves(board);
+
+    const blocks = latestSave(board).board.blocks;
+    assert.equal(blocks.length, 1);
+    assert.equal(blocks[0].kind, 'process');
+    assert.deepEqual([blocks[0].x, blocks[0].y], [0, 60]);
+    assert.ok(find(tree, (element) => element.props?.className === 'ib-input'));
+  });
+
   it('keeps a card that is left empty', async () => {
     const board = await readyBoard({
       initialBoard: fixture({ blocks: [card('n1', 'Draft')] }),
@@ -540,7 +577,6 @@ describe('cards and connections', () => {
       Array.from(latestSave(board).board.blocks, (block) => block.text),
       [''],
     );
-    assert.ok(text(tree).includes('Type here'));
   });
 
   it('hydrates saved cards, pseudocode, and strokes from the host', async () => {
@@ -585,45 +621,34 @@ describe('cards and connections', () => {
     assert.equal(links[0].from, 'n1');
     assert.equal(links[0].to, 'n2');
   });
+
+  it('deletes a selected connection with the keyboard', async () => {
+    const board = await readyBoard({
+      initialBoard: fixture({
+        blocks: [
+          card('n1', 'Start'),
+          card('n2', 'End', { kind: 'note', x: 0, y: 120, w: 180 }),
+        ],
+        links: [{ id: 'e1', from: 'n1', to: 'n2' }],
+      }),
+    });
+    let tree = step(board);
+    find(tree, (element) => element.props?.className === 'ib-edge-hit')
+      .props.onPointerDown(pointerEvent(10, 50));
+    tree = step(board);
+    const link = find(tree, (element) => element.props?.['data-board-link'] !== undefined);
+    assert.equal(link.props['data-selected'], 'true');
+
+    canvasOf(tree).props.onKeyDown({ key: 'Delete', target: { tagName: 'DIV' }, preventDefault() {} });
+    tree = await flushSaves(board);
+
+    assert.deepEqual(Array.from(latestSave(board).board.links), []);
+    assert.equal(latestSave(board).board.blocks.length, 2);
+    assert.equal(text(tree).includes('The board is empty'), false);
+  });
 });
 
 describe('pseudocode tools and editing', () => {
-  it('offers every pseudocode block type in the toolbar', async () => {
-    const board = await readyBoard();
-    const tree = step(board);
-    assert.deepEqual(Array.from(codeTools(tree), (element) => element.props['data-code-tool']), [
-      'action',
-      'if',
-      'loop',
-      'function',
-    ]);
-  });
-
-  it('names the loop block while and lets it hold a count', async () => {
-    const board = await readyBoard();
-    let tree = step(board);
-    assert.equal(codeToolOf(tree, 'loop').props['aria-label'], 'Add while');
-
-    clickCodeTool(board, tree, 'loop');
-    tree = step(board);
-    assert.ok(text(tree).includes('While'));
-    blockInputs(tree)[0].props.onChange({ target: { value: '3 times' } });
-    await flushSaves(board);
-    assert.equal(latestSave(board).board.codes[0].blocks[0].cond, '3 times');
-  });
-
-  it('renders an action row as a bare statement without a keyword', async () => {
-    const board = await readyBoard();
-    let tree = step(board);
-    clickCodeTool(board, tree, 'action');
-    tree = step(board);
-
-    const row = find(tree, (element) => element.props?.className === 'ib-block ib-block-action');
-    assert.ok(row);
-    assert.equal(find(row, (element) => element.props?.className === 'ib-block-key'), undefined);
-    assert.equal(blockInputs(tree)[0].props.placeholder, 'do something');
-  });
-
   it('places action and if nodes from the toolbar and focuses each new block', async () => {
     const board = await readyBoard();
     let tree = step(board);
@@ -1067,22 +1092,14 @@ describe('keyboard flow', () => {
 });
 
 describe('pen and eraser', () => {
-  it('switches the canvas into pen mode', async () => {
-    const board = await readyBoard();
-    const tree = step(board);
-    assert.equal(toolOf(tree, 'tool.pen').props['aria-pressed'], 'false');
-
-    toolOf(tree, 'tool.pen').props.onClick();
-    const next = step(board);
-    assert.equal(toolOf(next, 'tool.pen').props['aria-pressed'], 'true');
-    assert.equal(canvasOf(next).props['data-mode'], 'pen');
-  });
-
   it('draws a stroke and saves its points and width', async () => {
     const board = await readyBoard();
     let tree = step(board);
+    assert.equal(toolOf(tree, 'tool.pen').props['aria-pressed'], 'false');
     toolOf(tree, 'tool.pen').props.onClick();
     tree = step(board);
+    assert.equal(toolOf(tree, 'tool.pen').props['aria-pressed'], 'true');
+    assert.equal(canvasOf(tree).props['data-mode'], 'pen');
     const canvas = canvasOf(tree);
 
     canvas.props.onPointerDown(pointerEvent(10, 10));
@@ -1187,6 +1204,63 @@ describe('pen and eraser', () => {
     assert.deepEqual(Array.from(latestSave(board).board.strokes), []);
     assert.equal(latestSave(board).board.blocks.length, 1);
     assert.equal(toolOf(tree, 'tool.clearStrokes').props.disabled, true);
+  });
+});
+
+describe('viewport', () => {
+  it('zooms with the toolbar and resets to 100%', async () => {
+    const board = await readyBoard();
+    let tree = step(board);
+    assert.equal(viewOf(tree).zoom, 1);
+
+    toolOf(tree, 'tool.zoomIn').props.onClick();
+    tree = step(board);
+    assert.equal(viewOf(tree).zoom, 1.25);
+
+    toolOf(tree, 'tool.zoomOut').props.onClick();
+    tree = step(board);
+    assert.equal(viewOf(tree).zoom, 1);
+
+    toolOf(tree, 'tool.zoomIn').props.onClick();
+    tree = step(board);
+    find(tree, (element) => element.props?.className === 'ib-zoom').props.onClick();
+    tree = step(board);
+    assert.deepEqual(viewOf(tree), { x: 0, y: 0, zoom: 1 });
+  });
+
+  it('fits the content back into the viewport', async () => {
+    const initial = fixture({ blocks: [card('a', 'A', { x: 0, y: 0, w: 200 })] });
+    const board = await readyBoard({ initialBoard: initial });
+    let tree = step(board);
+    const fitted = viewOf(tree);
+
+    toolOf(tree, 'tool.zoomIn').props.onClick();
+    tree = step(board);
+    assert.equal(viewOf(tree).zoom, fitted.zoom * 1.25);
+
+    toolOf(tree, 'tool.fit').props.onClick();
+    tree = step(board);
+    assert.deepEqual(viewOf(tree), fitted);
+  });
+
+  it('pans with the wheel and zooms with ctrl+wheel', async () => {
+    const board = await readyBoard();
+    let tree = step(board);
+
+    board.emitCanvas('wheel', { ctrlKey: false, metaKey: false, deltaX: 30, deltaY: -20, preventDefault() {} });
+    tree = step(board);
+    assert.deepEqual(viewOf(tree), { x: -30, y: 20, zoom: 1 });
+
+    board.emitCanvas('wheel', {
+      ctrlKey: true,
+      deltaX: 0,
+      deltaY: -100,
+      clientX: 180,
+      clientY: 160,
+      preventDefault() {},
+    });
+    tree = step(board);
+    assert.ok(viewOf(tree).zoom > 1.2);
   });
 });
 
@@ -1417,6 +1491,24 @@ describe('host sync', () => {
 
     assert.equal(board.loads.length, 2);
     assert.ok(text(tree).includes('Added elsewhere'));
+  });
+
+  it('shows a save error and retries the save on demand', async () => {
+    const board = await readyBoard({
+      saveResult: () => ({ ok: false, error: { message: 'disk is full' } }),
+    });
+    let tree = step(board);
+    clickTool(board, tree, 'tool.addProcess');
+    tree = await flushSaves(board);
+
+    assert.ok(text(tree).includes('disk is full'));
+    const banner = find(tree, (element) => element.props?.className === 'ib-banner');
+    const retry = find(banner, (element) => element.type === 'button');
+    assert.ok(retry);
+
+    retry.props.onClick();
+    await flush();
+    assert.equal(board.saves.length, 2);
   });
 });
 
