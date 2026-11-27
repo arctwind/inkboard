@@ -13,10 +13,23 @@ const NOTE_BORDER = '#d4a72c';
 const LINK_COLOR = '#57606a';
 const SANS = 'Noto Sans, sans-serif';
 const CODE = { row: 30, slot: 18, gap: 0, spine: 14, footer: 10, stackPad: 0, elseAdd: 20 };
-const ACTION_COLOR = '#3b6fd8';
-const IF_COLOR = '#b45309';
-const LOOP_COLOR = '#7452d6';
-const FUNCTION_COLOR = '#15803d';
+const CODE_ACCENT = { action: '#1971c2', if: '#e8590c', loop: '#9c36b5', function: '#2f9e44' };
+const CODE_PAPER = { action: '#74c0fc', if: '#ffc078', loop: '#d0bfff', function: '#8ce99a' };
+const CODE_SPINE_MIX = 0.2;
+const CODE_SEP_MIX = 0.4;
+
+function mixHex(from, to, amount) {
+  const parse = (value) => [1, 3, 5].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
+  const [a, b] = [parse(from), parse(to)];
+  const channels = a.map((channel, index) => Math.round(channel + (b[index] - channel) * amount));
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function codeTone(type) {
+  const accent = CODE_ACCENT[type];
+  const paper = CODE_PAPER[type];
+  return { paper, key: accent, spine: mixHex(paper, accent, CODE_SPINE_MIX), sep: mixHex(paper, accent, CODE_SEP_MIX) };
+}
 
 function charWidth(character) {
   const code = character.codePointAt(0);
@@ -175,53 +188,71 @@ export function renderBoardSvg(board) {
   return parts.join('\n');
 }
 
-function blockLabel(block) {
-  if (block.type === 'action') return fitText(block.text, 10000);
-  if (block.type === 'if') return `IF ${block.cond || '…'} THEN`;
-  if (block.type === 'function') return `FUNCTION ${block.name || '…'}`;
-  return `REPEAT ${block.cond || '…'}`;
+function codeLabel(block) {
+  if (block.type === 'if') return ['IF', `${block.cond || '…'} THEN`];
+  if (block.type === 'function') return ['FUNCTION', block.name || '…'];
+  return ['REPEAT', block.cond || '…'];
 }
 
-function renderCodeStack(blocks, x, y, width) {
+function codeText(x, y, keyword, value, tone, width) {
+  const hidden = keyword === null ? 0 : keyword.length * 2 + 6;
+  const text = escapeXml(fitText(value, width - 18 - hidden));
+  const key = keyword === null ? '' : `<tspan font-weight="600" fill="${tone.key}">${escapeXml(keyword)}</tspan>`;
+  return `<text x="${x}" y="${y}" font-family="${SANS}" font-size="${TEXT.size}" fill="${INK}" xml:space="preserve">${key}`
+    + `<tspan>${keyword === null ? '' : ' '}${text}</tspan></text>`;
+}
+
+function renderCodeStack(blocks, x, y, width, nested, separator) {
   const parts = [];
   let cursor = y + CODE.stackPad;
-  for (const block of blocks) {
-    parts.push(...renderCodeBlock(block, x, cursor, width));
-    cursor += codeBlockHeight(block) + CODE.gap;
-  }
+  blocks.forEach((block, index) => {
+    parts.push(...renderCodeBlock(block, x, cursor, width, nested));
+    const height = codeBlockHeight(block);
+    if (nested && index < blocks.length - 1) {
+      parts.push(`<rect x="${x}" y="${cursor + height - 1}" width="${width}" height="1" fill="${separator}"/>`);
+    }
+    cursor += height + CODE.gap;
+  });
   return parts;
 }
 
-function renderCodeBlock(block, x, y, width) {
+function renderCodeBlock(block, x, y, width, nested) {
   const height = codeBlockHeight(block);
-  if (block.type === 'action') {
-    return [
-      `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${ACTION_COLOR}"/>`,
-      `<text x="${x + 8}" y="${y + CODE.row / 2 + 4}" font-family="${SANS}" font-size="${TEXT.size}" fill="#ffffff">${escapeXml(fitText(block.text, width - 16))}</text>`,
-    ];
+  const tone = codeTone(block.type);
+  const parts = [];
+  const outline = !nested
+    ? `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="none" stroke="${tone.key}" stroke-width="1"/>`
+    : '';
+  if (!nested) {
+    parts.push(`<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${tone.paper}"/>`);
   }
-  const color = block.type === 'if' ? IF_COLOR : block.type === 'function' ? FUNCTION_COLOR : LOOP_COLOR;
-  const parts = [`<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${color}"/>`];
-  parts.push(`<text x="${x + 8}" y="${y + CODE.row / 2 + 4}" font-family="${SANS}" font-size="${TEXT.size}" fill="#ffffff">${escapeXml(fitText(blockLabel(block), width - 16))}</text>`);
+  if (block.type === 'action') {
+    parts.push(codeText(x + 9, y + CODE.row / 2 + 4, 'ACTION', block.text, tone, width));
+    if (outline !== '') parts.push(outline);
+    return parts;
+  }
+  const [keyword, value] = codeLabel(block);
+  parts.push(codeText(x + 9, y + CODE.row / 2 + 4, keyword, value, tone, width));
   let cursor = y + CODE.row;
   const sections = block.type === 'if'
     ? [{ blocks: block.then }, ...(block.else !== null ? [{ label: 'ELSE', blocks: block.else }] : [])]
     : [{ blocks: block.body }];
   for (const section of sections) {
     if (section.label !== undefined) {
-      parts.push(`<text x="${x + 8}" y="${cursor + CODE.row / 2 + 4}" font-family="${SANS}" font-size="${TEXT.size}" fill="#ffffff">${section.label}</text>`);
+      parts.push(`<text x="${x + 9}" y="${cursor + CODE.row / 2 + 4}" font-family="${SANS}" font-size="${TEXT.size}" font-weight="600" fill="${tone.key}">${section.label}</text>`);
       cursor += CODE.row;
     }
     const innerHeight = codeStackHeight(section.blocks);
-    parts.push(`<rect x="${x + CODE.spine}" y="${cursor}" width="${width - CODE.spine}" height="${innerHeight}" fill="${CARD_FILL}"/>`);
-    parts.push(...renderCodeStack(section.blocks, x + CODE.spine, cursor, width - CODE.spine));
+    parts.push(`<rect x="${x}" y="${cursor}" width="${CODE.spine}" height="${innerHeight}" fill="${tone.spine}"/>`);
+    parts.push(...renderCodeStack(section.blocks, x + CODE.spine, cursor, width - CODE.spine, true, tone.sep));
     cursor += innerHeight;
   }
+  if (outline !== '') parts.push(outline);
   return parts;
 }
 
 function renderCodeCard(code) {
-  return renderCodeStack(code.blocks, code.x, code.y, code.w);
+  return renderCodeStack(code.blocks, code.x, code.y, code.w, false);
 }
 
 export async function rasterizeBoard(board) {

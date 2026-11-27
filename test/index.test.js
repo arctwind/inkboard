@@ -9,6 +9,10 @@ import { normalizeBoard } from '../board.js';
 import { renderBoardPointer, renderBoardText } from '../text.js';
 import { renderBoardSvg } from '../view.js';
 
+function plainText(svg) {
+  return svg.replaceAll(/<[^>]*>/g, '');
+}
+
 function fakeContext(directory, { attachments, llm } = {}) {
   const provided = {};
   const tools = [];
@@ -229,7 +233,7 @@ describe('board svg rendering', () => {
     const svg = renderBoardSvg(board);
     assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
     assert.ok(svg.includes('Receive request'));
-    assert.ok(svg.includes('IF valid THEN'));
+    assert.ok(plainText(svg).includes('IF valid THEN'));
     assert.ok(svg.includes('<polyline points="0,0 40,10 80,0"'));
     assert.ok(svg.includes('marker-end="url(#ib-arrow)"'));
     assert.ok(svg.includes('a &lt; b &amp; c'));
@@ -249,8 +253,8 @@ describe('board svg rendering', () => {
       }],
     });
     const svg = renderBoardSvg(board);
-    assert.ok(svg.includes('FUNCTION main()'));
-    assert.ok(svg.includes('#15803d'));
+    assert.ok(plainText(svg).includes('FUNCTION main()'));
+    assert.ok(svg.includes('#8ce99a'));
     assert.ok(svg.includes('A = 1'));
   });
 
