@@ -46,6 +46,7 @@ window.__ModuleLoader__.load({
     const CODE_LINE_MIX = '40%';
     const PEN_WIDTH = 2.5;
     const ERASE_RADIUS = 8;
+    const ERASE_SAMPLE_MIN = 2;
     const MAX_STROKE_POINTS = 2000;
     const MIN_POINT_DISTANCE = 0.5;
 
@@ -79,6 +80,10 @@ window.__ModuleLoader__.load({
       'block.functionPlaceholder': 'main()',
       'tool.pen': 'Pen',
       'tool.eraser': 'Eraser',
+      'tool.clearStrokes': 'Clear pen strokes',
+      'strokes.clear.title': 'Clear all pen strokes?',
+      'strokes.clear.confirm': 'Clear',
+      'strokes.clear.cancel': 'Cancel',
       'tool.undo': 'Undo',
       'tool.redo': 'Redo',
       'tool.zoomOut': 'Zoom out',
@@ -132,6 +137,10 @@ window.__ModuleLoader__.load({
       'block.functionPlaceholder': 'main()',
       'tool.pen': '画笔',
       'tool.eraser': '橡皮',
+      'tool.clearStrokes': '清除所有画笔',
+      'strokes.clear.title': '清除所有画笔？',
+      'strokes.clear.confirm': '清除',
+      'strokes.clear.cancel': '取消',
       'tool.undo': '撤销',
       'tool.redo': '重做',
       'tool.zoomOut': '缩小',
@@ -392,7 +401,7 @@ window.__ModuleLoader__.load({
     };
 
     const CSS = `
-[data-inkboard]{display:flex;flex-direction:column;height:100%;min-height:0;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:12px;line-height:18px;--ib-fast:120ms;--ib-base:180ms;--ib-ease:cubic-bezier(.22,.7,.28,1);--ib-ink:${CODE_INK};--ib-action:${CODE_ACCENT.action};--ib-if:${CODE_ACCENT.if};--ib-loop:${CODE_ACCENT.loop};--ib-function:${CODE_ACCENT.function};--ib-action-paper:${CODE_PAPER.action};--ib-if-paper:${CODE_PAPER.if};--ib-loop-paper:${CODE_PAPER.loop};--ib-function-paper:${CODE_PAPER.function};--ib-action-key:var(--ib-action);--ib-if-key:var(--ib-if);--ib-loop-key:var(--ib-loop);--ib-function-key:var(--ib-function)}
+[data-inkboard]{position:relative;display:flex;flex-direction:column;height:100%;min-height:0;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:12px;line-height:18px;--ib-fast:120ms;--ib-base:180ms;--ib-ease:cubic-bezier(.22,.7,.28,1);--ib-ink:${CODE_INK};--ib-action:${CODE_ACCENT.action};--ib-if:${CODE_ACCENT.if};--ib-loop:${CODE_ACCENT.loop};--ib-function:${CODE_ACCENT.function};--ib-action-paper:${CODE_PAPER.action};--ib-if-paper:${CODE_PAPER.if};--ib-loop-paper:${CODE_PAPER.loop};--ib-function-paper:${CODE_PAPER.function};--ib-action-key:var(--ib-action);--ib-if-key:var(--ib-if);--ib-loop-key:var(--ib-loop);--ib-function-key:var(--ib-function)}
 [data-inkboard] .ib-toolbar{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:2px;min-height:38px;padding:4px 6px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 [data-inkboard] .ib-tool{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;appearance:none;color:var(--dsw-alias-label-secondary);background:transparent;font:inherit;cursor:pointer;transition:color var(--ib-fast) var(--ib-ease),background-color var(--ib-fast) var(--ib-ease)}
 [data-inkboard] .ib-tool:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
@@ -455,6 +464,12 @@ window.__ModuleLoader__.load({
 [data-inkboard] .ib-banner{display:flex;flex:none;align-items:center;gap:8px;margin:8px 8px 0;padding:6px 9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);border-radius:8px;color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent);font-size:11px;line-height:16px}
 [data-inkboard] .ib-banner-text{flex:1;min-width:0;overflow-wrap:anywhere}
 [data-inkboard] .ib-banner button{flex:none;border:0;appearance:none;color:var(--dsw-alias-label-primary);background:transparent;font:inherit;font-size:11px;cursor:pointer;text-decoration:underline}
+[data-inkboard] .ib-confirm{position:absolute;right:10px;bottom:10px;z-index:30;display:flex;align-items:center;gap:6px;max-width:calc(100% - 20px);padding:7px 8px 7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);box-shadow:0 8px 24px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);font-size:11px;line-height:16px}
+[data-inkboard] .ib-confirm-text{flex:1;min-width:0;color:var(--dsw-alias-label-secondary)}
+[data-inkboard] .ib-confirm-button{flex:none;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;appearance:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer}
+[data-inkboard] .ib-confirm-button:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent)}
+[data-inkboard] .ib-confirm-button.ib-danger{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent)}
+[data-inkboard] .ib-confirm-button.ib-danger:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,transparent)}
 .ib-header-button{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;appearance:none;color:var(--dsw-alias-label-secondary);background:transparent;cursor:pointer}
 .ib-header-button:hover{color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent)}
 .ib-header-button:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
@@ -894,25 +909,58 @@ window.__ModuleLoader__.load({
       return { version: 2, blocks, links, codes, strokes };
     }
 
-    function distanceToSegment(px, py, ax, ay, bx, by) {
+    function circleSegmentInterval(ax, ay, bx, by, cx, cy, radius) {
       const dx = bx - ax;
       const dy = by - ay;
+      const fx = ax - cx;
+      const fy = ay - cy;
       const lengthSquared = dx * dx + dy * dy;
-      const t = lengthSquared === 0 ? 0 : clamp(((px - ax) * dx + (py - ay) * dy) / lengthSquared, 0, 1);
-      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+      if (lengthSquared === 0) return fx * fx + fy * fy <= radius * radius ? [0, 1] : null;
+      const b = 2 * (fx * dx + fy * dy);
+      const c = fx * fx + fy * fy - radius * radius;
+      const discriminant = b * b - 4 * lengthSquared * c;
+      if (discriminant <= 0) return null;
+      const root = Math.sqrt(discriminant);
+      const start = Math.max(0, (-b - root) / (2 * lengthSquared));
+      const end = Math.min(1, (-b + root) / (2 * lengthSquared));
+      return start > end ? null : [start, end];
     }
 
-    function strokeHit(stroke, point, radius) {
-      for (let index = 0; index + 3 < stroke.points.length; index += 2) {
-        if (
-          distanceToSegment(
-            point.x, point.y,
-            stroke.points[index], stroke.points[index + 1],
-            stroke.points[index + 2], stroke.points[index + 3],
-          ) <= radius + stroke.width / 2
-        ) return true;
+    function splitStroke(stroke, point, radius) {
+      const threshold = radius + stroke.width / 2;
+      const points = stroke.points;
+      const pieces = [];
+      let current = [];
+      const flush = () => {
+        if (current.length >= 4) pieces.push(current);
+        current = [];
+      };
+      const append = (ax, ay, bx, by) => {
+        if (current.length === 0) current.push(ax, ay);
+        current.push(bx, by);
+      };
+      for (let index = 0; index + 3 < points.length; index += 2) {
+        const ax = points[index];
+        const ay = points[index + 1];
+        const bx = points[index + 2];
+        const by = points[index + 3];
+        const interval = circleSegmentInterval(ax, ay, bx, by, point.x, point.y, threshold);
+        if (interval === null) {
+          append(ax, ay, bx, by);
+          continue;
+        }
+        const [start, end] = interval;
+        if (start > 0) append(ax, ay, ax + (bx - ax) * start, ay + (by - ay) * start);
+        flush();
+        if (end < 1) current = [ax + (bx - ax) * end, ay + (by - ay) * end, bx, by];
       }
-      return false;
+      flush();
+      if (
+        pieces.length === 1
+        && pieces[0].length === points.length
+        && pieces[0].every((value, index) => value === points[index])
+      ) return [stroke];
+      return pieces.map((piecePoints) => ({ ...stroke, points: piecePoints }));
     }
 
     let idSeed = 0;
@@ -1065,6 +1113,16 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function IconClearStrokes({ size = 14 }) {
+      return icon(
+        [
+          h('path', { key: 'a', d: 'M2.5 6c1.7-2 3.3 2 5 0s3.3 2 5 0' }),
+          h('path', { key: 'b', d: 'M9.5 10.5l3.5 3.5M13 10.5l-3.5 3.5' }),
+        ],
+        size,
+      );
+    }
+
     function IconBoard({ size = 16 }) {
       return icon(
         [
@@ -1092,6 +1150,7 @@ window.__ModuleLoader__.load({
         const [draft, setDraft] = React.useState(null);
         const [drag, setDrag] = React.useState(null);
         const [marquee, setMarquee] = React.useState(null);
+        const [confirmClearStrokes, setConfirmClearStrokes] = React.useState(false);
         const [view, setView] = React.useState({ x: 0, y: 0, zoom: 1 });
         const [canvasSize, setCanvasSize] = React.useState({ width: 0, height: 0 });
         const [, bumpFocus] = React.useState(0);
@@ -1358,6 +1417,12 @@ window.__ModuleLoader__.load({
           setDrag(null);
           setDraft(null);
           setMarquee(null);
+          setConfirmClearStrokes(false);
+        }
+
+        function clearStrokes() {
+          setConfirmClearStrokes(false);
+          updateBoard((current) => (current.strokes.length === 0 ? current : { ...current, strokes: [] }));
         }
 
         function updateText(id, text) {
@@ -1912,12 +1977,39 @@ window.__ModuleLoader__.load({
           focusCanvas();
           setSelection([]);
           const gesture = nextGesture();
+          let last = null;
           const eraseAt = (clientX, clientY) => {
             const point = toWorld(clientX, clientY);
             const radius = ERASE_RADIUS / viewRef.current.zoom;
+            const samples = [];
+            if (last === null) {
+              samples.push(point);
+            } else {
+              const dx = point.x - last.x;
+              const dy = point.y - last.y;
+              const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / Math.max(ERASE_SAMPLE_MIN, radius / 2)));
+              for (let step = 1; step <= steps; step += 1) {
+                samples.push({ x: last.x + (dx * step) / steps, y: last.y + (dy * step) / steps });
+              }
+            }
+            last = point;
             updateBoard((current) => {
-              const strokes = current.strokes.filter((stroke) => !strokeHit(stroke, point, radius));
-              return strokes.length === current.strokes.length ? current : { ...current, strokes };
+              let changed = false;
+              const strokes = [];
+              for (const stroke of current.strokes) {
+                let pieces = [stroke];
+                for (const sample of samples) {
+                  pieces = pieces.flatMap((piece) => splitStroke(piece, sample, radius));
+                  if (pieces.length === 0) break;
+                }
+                if (pieces.length === 1 && pieces[0] === stroke) {
+                  strokes.push(stroke);
+                  continue;
+                }
+                changed = true;
+                for (const piece of pieces) strokes.push({ ...piece, id: newId('s') });
+              }
+              return changed ? { ...current, strokes } : current;
             }, gesture, Number.POSITIVE_INFINITY);
           };
           eraseAt(event.clientX, event.clientY);
@@ -2084,6 +2176,7 @@ window.__ModuleLoader__.load({
           setDraft(null);
           setDrag(null);
           setMarquee(null);
+          setConfirmClearStrokes(false);
           setSaveError(null);
           setStatus('loading');
           setLoadError(null);
@@ -2313,6 +2406,11 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ib-sep' }),
           toolButton(IconPen, 'tool.pen', () => switchMode('pen'), { 'aria-pressed': mode === 'pen' ? 'true' : 'false' }),
           toolButton(IconEraser, 'tool.eraser', () => switchMode('erase'), { 'aria-pressed': mode === 'erase' ? 'true' : 'false' }),
+          toolButton(IconClearStrokes, 'tool.clearStrokes', () => setConfirmClearStrokes(true), {
+            disabled: board.strokes.length === 0,
+            'aria-pressed': confirmClearStrokes ? 'true' : 'false',
+            'data-clear-strokes': '',
+          }),
           h('span', { className: 'ib-sep' }),
           toolButton(IconMinus, 'tool.zoomOut', () => zoomAt(1 / 1.25)),
           h(
@@ -2734,6 +2832,38 @@ window.__ModuleLoader__.load({
           'div',
           { 'data-inkboard': '', onKeyDown: onBoardKeyDown },
           toolbar,
+          confirmClearStrokes
+            ? h(
+                'div',
+                {
+                  className: 'ib-confirm',
+                  role: 'dialog',
+                  'aria-label': t('strokes.clear.title'),
+                  'data-confirm-clear-strokes': '',
+                },
+                h('span', { className: 'ib-confirm-text' }, t('strokes.clear.title')),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'ib-confirm-button',
+                    onClick: () => setConfirmClearStrokes(false),
+                    'data-confirm-stroke-cancel': '',
+                  },
+                  t('strokes.clear.cancel'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'ib-confirm-button ib-danger',
+                    onClick: clearStrokes,
+                    'data-confirm-stroke-clear': '',
+                  },
+                  t('strokes.clear.confirm'),
+                ),
+              )
+            : null,
           saveError === null
             ? null
             : h(

@@ -1100,7 +1100,7 @@ describe('pen and eraser', () => {
     assert.equal(strokes[0].width, 2.5);
   });
 
-  it('removes strokes under the eraser', async () => {
+  it('erases only the touched part of a stroke', async () => {
     const board = await readyBoard({
       initialBoard: fixture({
         strokes: [
@@ -1120,7 +1120,73 @@ describe('pen and eraser', () => {
     await flushSaves(board);
 
     assert.equal(board.saves.length, 1);
-    assert.deepEqual(Array.from(latestSave(board).board.strokes, (stroke) => stroke.id), ['s2']);
+    const strokes = latestSave(board).board.strokes;
+    assert.equal(strokes.length, 3);
+    const [first, second] = strokes;
+    assert.equal(strokes.some((stroke) => stroke.id === 's1'), false);
+    assert.deepEqual([first.points[0], first.points[1]], [0, 0]);
+    assert.ok(first.points[2] > 0 && first.points[2] < 50);
+    assert.ok(second.points[0] > 50 && second.points[0] < 100);
+    assert.deepEqual(Array.from(second.points.slice(2)), [100, 0]);
+    assert.equal(strokes[1].width, 2.5);
+    assert.equal(strokes[2].id, 's2');
+  });
+
+  it('trims a stroke when erasing near its end', async () => {
+    const board = await readyBoard({
+      initialBoard: fixture({
+        strokes: [{ id: 's1', points: [0, 0, 100, 0], width: 2.5 }],
+      }),
+    });
+    let tree = step(board);
+    toolOf(tree, 'tool.eraser').props.onClick();
+    tree = step(board);
+
+    const point = clientPoint(tree, 95, 0);
+    canvasOf(tree).props.onPointerDown(pointerEvent(point.clientX, point.clientY));
+    board.emit('pointerup', pointerEvent(point.clientX, point.clientY));
+    await flushSaves(board);
+
+    const strokes = latestSave(board).board.strokes;
+    assert.equal(strokes.length, 1);
+    assert.equal(strokes[0].id === 's1', false);
+    assert.deepEqual([strokes[0].points[0], strokes[0].points[1]], [0, 0]);
+    assert.ok(strokes[0].points[2] > 0 && strokes[0].points[2] < 100);
+    assert.deepEqual([strokes[0].points[3]], [0]);
+  });
+
+  it('clears every stroke after a second confirmation', async () => {
+    const board = await readyBoard({
+      initialBoard: fixture({
+        blocks: [card('n1', 'Keep me')],
+        strokes: [
+          { id: 's1', points: [0, 0, 100, 0], width: 2.5 },
+          { id: 's2', points: [0, 100, 100, 100], width: 2.5 },
+        ],
+      }),
+    });
+    let tree = step(board);
+    const button = toolOf(tree, 'tool.clearStrokes');
+    assert.equal(button.props.disabled, false);
+
+    button.props.onClick();
+    tree = step(board);
+    assert.ok(find(tree, (element) => element.props?.['data-confirm-clear-strokes'] !== undefined));
+    assert.equal(elementsOf(tree, 'ib-stroke').length, 2);
+
+    find(tree, (element) => element.props?.['data-confirm-stroke-cancel'] !== undefined).props.onClick();
+    tree = step(board);
+    assert.equal(find(tree, (element) => element.props?.['data-confirm-clear-strokes'] !== undefined), undefined);
+    assert.equal(elementsOf(tree, 'ib-stroke').length, 2);
+
+    toolOf(tree, 'tool.clearStrokes').props.onClick();
+    tree = step(board);
+    find(tree, (element) => element.props?.['data-confirm-stroke-clear'] !== undefined).props.onClick();
+    tree = await flushSaves(board);
+
+    assert.deepEqual(Array.from(latestSave(board).board.strokes), []);
+    assert.equal(latestSave(board).board.blocks.length, 1);
+    assert.equal(toolOf(tree, 'tool.clearStrokes').props.disabled, true);
   });
 });
 
