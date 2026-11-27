@@ -1038,6 +1038,7 @@ window.__ModuleLoader__.load({
         const [drag, setDrag] = React.useState(null);
         const [marquee, setMarquee] = React.useState(null);
         const [view, setView] = React.useState({ x: 0, y: 0, zoom: 1 });
+        const [canvasSize, setCanvasSize] = React.useState({ width: 0, height: 0 });
         const [, bumpFocus] = React.useState(0);
         const canvasRef = React.useRef(null);
         const viewRef = React.useRef(view);
@@ -1141,6 +1142,22 @@ window.__ModuleLoader__.load({
           return () => {
             aliveRef.current = false;
           };
+        }, []);
+
+        React.useEffect(() => {
+          const element = canvasRef.current;
+          if (element === null || element === undefined) return undefined;
+          const measure = () => {
+            const width = element.clientWidth ?? 0;
+            const height = element.clientHeight ?? 0;
+            if (width <= 0 || height <= 0) return;
+            setCanvasSize((current) =>
+              current.width === width && current.height === height ? current : { width, height });
+          };
+          measure();
+          const observer = new ResizeObserver(measure);
+          observer.observe(element);
+          return () => observer.disconnect();
         }, []);
 
         function viewportSize() {
@@ -2269,33 +2286,35 @@ window.__ModuleLoader__.load({
           backgroundPosition: `${String(view.x)}px ${String(view.y)}px`,
         };
 
-        const viewport = viewportSize();
+        const viewport = canvasSize;
         const worldLeft = -view.x / view.zoom;
         const worldTop = -view.y / view.zoom;
         const worldWidth = viewport.width / view.zoom;
         const worldHeight = viewport.height / view.zoom;
-        const sheetVeil = h(
-          'svg',
-          {
-            className: 'ib-outside',
-            'aria-hidden': 'true',
-            style: {
-              left: `${String(worldLeft)}px`,
-              top: `${String(worldTop)}px`,
-              width: `${String(worldWidth)}px`,
-              height: `${String(worldHeight)}px`,
-            },
-            viewBox: `${String(worldLeft)} ${String(worldTop)} ${String(worldWidth)} ${String(worldHeight)}`,
-          },
-          h('path', {
-            className: 'ib-outside-veil',
-            fillRule: 'evenodd',
-            d: `M ${String(worldLeft)} ${String(worldTop)} H ${String(worldLeft + worldWidth)} `
-              + `V ${String(worldTop + worldHeight)} H ${String(worldLeft)} Z `
-              + `M ${String(-SHEET_HALF)} ${String(-SHEET_HALF)} H ${String(SHEET_HALF)} `
-              + `V ${String(SHEET_HALF)} H ${String(-SHEET_HALF)} Z`,
-          }),
-        );
+        const sheetVeil = viewport.width <= 0 || viewport.height <= 0
+          ? null
+          : h(
+              'svg',
+              {
+                className: 'ib-outside',
+                'aria-hidden': 'true',
+                style: {
+                  left: `${String(worldLeft)}px`,
+                  top: `${String(worldTop)}px`,
+                  width: `${String(worldWidth)}px`,
+                  height: `${String(worldHeight)}px`,
+                },
+                viewBox: `${String(worldLeft)} ${String(worldTop)} ${String(worldWidth)} ${String(worldHeight)}`,
+              },
+              h('path', {
+                className: 'ib-outside-veil',
+                fillRule: 'evenodd',
+                d: `M ${String(worldLeft)} ${String(worldTop)} H ${String(worldLeft + worldWidth)} `
+                  + `V ${String(worldTop + worldHeight)} H ${String(worldLeft)} Z `
+                  + `M ${String(-SHEET_HALF)} ${String(-SHEET_HALF)} H ${String(SHEET_HALF)} `
+                  + `V ${String(SHEET_HALF)} H ${String(-SHEET_HALF)} Z`,
+              }),
+            );
 
         const connectFrom = connect === null ? null : blockById.get(connect.from);
 
