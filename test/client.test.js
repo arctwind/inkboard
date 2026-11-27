@@ -397,6 +397,11 @@ function clickCodeTool(board, tree, type) {
   board.emit('pointerup', pointerEvent(10, 10));
 }
 
+function clickTool(board, tree, label) {
+  toolOf(tree, label).props.onPointerDown(pointerEvent(10, 10));
+  board.emit('pointerup', pointerEvent(10, 10));
+}
+
 function drag(board, element, { start = [10, 10], end, hit, altKey = false, shiftKey = false, afterMove } = {}) {
   if (hit !== undefined) board.hit(hit);
   element.props.onPointerDown(pointerEvent(start[0], start[1]));
@@ -485,7 +490,7 @@ describe('cards and connections', () => {
   it('adds a card, edits its text, and saves it', async () => {
     const board = await readyBoard();
     let tree = step(board);
-    toolOf(tree, 'tool.addProcess').props.onClick();
+    clickTool(board, tree, 'tool.addProcess');
     tree = step(board);
 
     const input = find(tree, (element) => element.props?.className === 'ib-input');
@@ -504,7 +509,22 @@ describe('cards and connections', () => {
     assert.equal(board.saves[0].board.blocks[0].text, 'Ship it');
   });
 
-  it('removes a card that is left empty', async () => {
+  it('places a card at the drop point without requiring text', async () => {
+    const board = await readyBoard();
+    let tree = step(board);
+    for (const label of ['tool.addProcess', 'tool.addDecision', 'tool.addNote']) {
+      drag(board, toolOf(tree, label), { start: [10, 10], end: [120, 120], hit: null });
+      tree = step(board);
+    }
+    await flushSaves(board);
+
+    const blocks = latestSave(board).board.blocks;
+    assert.deepEqual(Array.from(blocks, (block) => block.kind), ['process', 'decision', 'note']);
+    assert.deepEqual(Array.from(blocks, (block) => block.text), ['', '', '']);
+    assert.deepEqual(Array.from(blocks, (block) => [block.x, block.y]), [[20, 100], [15, 100], [30, 100]]);
+  });
+
+  it('keeps a card that is left empty', async () => {
     const board = await readyBoard({
       initialBoard: fixture({ blocks: [card('n1', 'Draft')] }),
     });
@@ -516,8 +536,11 @@ describe('cards and connections', () => {
     find(tree, (element) => element.props?.className === 'ib-input').props.onBlur();
     tree = await flushSaves(board);
 
-    assert.deepEqual(Array.from(latestSave(board).board.blocks), []);
-    assert.ok(text(tree).includes('The board is empty'));
+    assert.deepEqual(
+      Array.from(latestSave(board).board.blocks, (block) => block.text),
+      [''],
+    );
+    assert.ok(text(tree).includes('Type here'));
   });
 
   it('hydrates saved cards, pseudocode, and strokes from the host', async () => {
@@ -1108,9 +1131,9 @@ describe('undo and history', () => {
     assert.equal(toolOf(tree, 'tool.undo').props.disabled, true);
     assert.equal(toolOf(tree, 'tool.redo').props.disabled, true);
 
-    toolOf(tree, 'tool.addProcess').props.onClick();
+    clickTool(board, tree, 'tool.addProcess');
     tree = step(board);
-    toolOf(tree, 'tool.addProcess').props.onClick();
+    clickTool(board, tree, 'tool.addProcess');
     tree = step(board);
     assert.equal(elementsOf(tree, 'ib-node').length, 2);
 
@@ -1126,9 +1149,9 @@ describe('undo and history', () => {
   it('walks the edit history with the keyboard shortcuts', async () => {
     const board = await readyBoard();
     let tree = step(board);
-    toolOf(tree, 'tool.addProcess').props.onClick();
+    clickTool(board, tree, 'tool.addProcess');
     tree = step(board);
-    toolOf(tree, 'tool.addProcess').props.onClick();
+    clickTool(board, tree, 'tool.addProcess');
     tree = step(board);
 
     pressKey(boardRootOf(tree), 'z', { ctrlKey: true, shiftKey: false });
@@ -1172,7 +1195,7 @@ describe('undo and history', () => {
   it('groups a run of typing into one undo and clears redo on a new edit', async () => {
     const board = await readyBoard();
     let tree = step(board);
-    toolOf(tree, 'tool.addProcess').props.onClick();
+    clickTool(board, tree, 'tool.addProcess');
     tree = step(board);
 
     find(tree, (element) => element.props?.className === 'ib-input').props.onChange({ target: { value: 'S' } });
@@ -1188,7 +1211,7 @@ describe('undo and history', () => {
     assert.equal(text(find(tree, (element) => element.props?.className === 'ib-node-text')), '');
     assert.equal(toolOf(tree, 'tool.redo').props.disabled, false);
 
-    toolOf(tree, 'tool.addProcess').props.onClick();
+    clickTool(board, tree, 'tool.addProcess');
     tree = step(board);
     assert.equal(toolOf(tree, 'tool.redo').props.disabled, true);
   });

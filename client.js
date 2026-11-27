@@ -89,6 +89,9 @@ window.__ModuleLoader__.load({
       'tool.clear': 'Clear board',
       'port.label': 'Connect',
       'node.placeholder': 'Type here',
+      'node.kind.process': 'Process',
+      'node.kind.decision': 'Decision',
+      'node.kind.note': 'Note',
       'block.addStep': 'Add step',
       'loading': 'Loading board…',
       'load.failed': 'Could not load the board.',
@@ -139,6 +142,9 @@ window.__ModuleLoader__.load({
       'tool.clear': '清空画板',
       'port.label': '连线',
       'node.placeholder': '输入内容',
+      'node.kind.process': '步骤',
+      'node.kind.decision': '判断',
+      'node.kind.note': '便签',
       'block.addStep': '添加积木',
       'loading': '正在载入画板…',
       'load.failed': '无法载入画板。',
@@ -421,6 +427,7 @@ window.__ModuleLoader__.load({
 [data-inkboard] .ib-node-text{position:absolute;inset:0;z-index:1;box-sizing:border-box;padding:${TEXT.padY}px ${TEXT.padX}px;overflow:hidden;font-size:${TEXT.size}px;line-height:${TEXT.line}px;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none}
 [data-inkboard] .ib-node[data-kind="decision"] .ib-node-text{display:flex;align-items:center;justify-content:center;padding:${DIAMOND_PAD}px ${DIAMOND_PAD}px;text-align:center}
 [data-inkboard] .ib-node[data-kind="note"] .ib-node-text{color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-label-primary))}
+[data-inkboard] .ib-node .ib-node-text.ib-node-placeholder{color:color-mix(in srgb,var(--dsw-alias-label-tertiary) 60%,transparent)}
 [data-inkboard] .ib-input{position:absolute;inset:0;z-index:1;box-sizing:border-box;width:100%;height:100%;padding:${TEXT.padY}px ${TEXT.padX}px;border:0;border-radius:inherit;outline:none;resize:none;color:var(--dsw-alias-label-primary);background:transparent;font:inherit;font-size:${TEXT.size}px;line-height:${TEXT.line}px;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-inkboard] .ib-node[data-kind="decision"] .ib-input{padding:${DIAMOND_PAD}px ${DIAMOND_PAD}px;text-align:center}
 [data-inkboard] .ib-node[data-kind="note"] .ib-input{color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-label-primary))}
@@ -505,6 +512,9 @@ window.__ModuleLoader__.load({
 [data-inkboard] .ib-drag-if{--ib-paper:var(--ib-if-paper);background:var(--ib-paper)}
 [data-inkboard] .ib-drag-loop{--ib-paper:var(--ib-loop-paper);background:var(--ib-paper)}
 [data-inkboard] .ib-drag-function{--ib-paper:var(--ib-function-paper);background:var(--ib-paper)}
+[data-inkboard] .ib-drag-process{background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,var(--dsw-alias-bg-base))}
+[data-inkboard] .ib-drag-decision{--ib-paper:var(--ib-if-paper);background:var(--ib-paper)}
+[data-inkboard] .ib-drag-note{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 16%,var(--dsw-alias-bg-base))}
 [data-inkboard] .ib-add-row:focus-visible,[data-inkboard] .ib-block-tool:focus-visible,[data-inkboard] .ib-else-add:focus-visible,[data-inkboard] .ib-else-remove:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
 @media (hover: none){[data-inkboard] .ib-block-tools{opacity:1;transform:none}[data-inkboard] .ib-add-row:not([data-empty="true"]){height:${CODE.slot}px;opacity:1;border-width:1px;border-color:color-mix(in srgb,var(--dsw-alias-label-primary) 26%,transparent)}[data-inkboard] .ib-handle{opacity:.75}}
 @media (prefers-reduced-motion: reduce){[data-inkboard] *{transition-duration:1ms !important;animation-duration:1ms !important}}
@@ -1357,18 +1367,9 @@ window.__ModuleLoader__.load({
           }), `text:${id}`, HISTORY_COALESCE_MS);
         }
 
-        function finishEditing(id, text) {
+        function finishEditing() {
           setEditing(null);
-          if (text.trim() !== '') {
-            flushSave();
-            return;
-          }
-          updateBoard((current) => ({
-            ...current,
-            blocks: current.blocks.filter((item) => item.id !== id),
-            links: current.links.filter((link) => link.from !== id && link.to !== id),
-          }));
-          setSelection((current) => current.filter((item) => !(item.type !== 'link' && item.id === id)));
+          flushSave();
         }
 
         function updateCode(codeId, fn, group = null, windowMs = 0) {
@@ -1447,7 +1448,9 @@ window.__ModuleLoader__.load({
               label,
               x: moveEvent.clientX,
               y: moveEvent.clientY,
-              target: resolveDrop(source, moveEvent.clientX, moveEvent.clientY),
+              target: source.kind === 'block'
+                ? null
+                : resolveDrop(source, moveEvent.clientX, moveEvent.clientY),
             });
           };
           const stop = (upEvent) => {
@@ -1457,6 +1460,12 @@ window.__ModuleLoader__.load({
             setDrag(null);
             if (!moved) {
               if (onTap !== undefined) onTap();
+              return;
+            }
+            if (source.kind === 'block') {
+              if (insideCanvas(upEvent.clientX, upEvent.clientY)) {
+                addBlock(source.type, toWorld(upEvent.clientX, upEvent.clientY));
+              }
               return;
             }
             const target = resolveDrop(source, upEvent.clientX, upEvent.clientY);
@@ -1666,7 +1675,7 @@ window.__ModuleLoader__.load({
         function switchMode(next) {
           if (editing !== null) {
             const block = findCard(editing);
-            if (block !== null) finishEditing(editing, block.text);
+            if (block !== null) finishEditing();
           }
           setMode((current) => (current === next ? 'select' : next));
           setSelection([]);
@@ -2261,6 +2270,28 @@ window.__ModuleLoader__.load({
           );
         }
 
+        function blockToolButton(kind, key, label) {
+          return h(
+            'button',
+            {
+              type: 'button',
+              className: 'ib-tool',
+              title: t(label),
+              'aria-label': t(label),
+              'data-tool': label,
+              'data-block-tool': kind,
+              onPointerDown: (event) =>
+                beginBlockDrag(event, { kind: 'block', type: kind }, t(`node.kind.${kind}`), () => addBlock(kind)),
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                addBlock(kind);
+              },
+            },
+            h(key),
+          );
+        }
+
         const toolbar = h(
           'div',
           { className: 'ib-toolbar', onPointerDown: (event) => event.stopPropagation() },
@@ -2271,9 +2302,9 @@ window.__ModuleLoader__.load({
             disabled: historyRef.current.future.length === 0,
           }),
           h('span', { className: 'ib-sep' }),
-          toolButton(IconProcess, 'tool.addProcess', () => addBlock('process')),
-          toolButton(IconDecision, 'tool.addDecision', () => addBlock('decision')),
-          toolButton(IconNote, 'tool.addNote', () => addBlock('note')),
+          blockToolButton('process', IconProcess, 'tool.addProcess'),
+          blockToolButton('decision', IconDecision, 'tool.addDecision'),
+          blockToolButton('note', IconNote, 'tool.addNote'),
           h('span', { className: 'ib-sep' }),
           codeToolButton('action', IconAction, 'tool.addAction'),
           codeToolButton('if', IconIf, 'tool.addIf'),
@@ -2446,7 +2477,7 @@ window.__ModuleLoader__.load({
                   maxLength: MAX_BLOCK_TEXT,
                   placeholder: t('node.placeholder'),
                   onChange: (event) => updateText(block.id, event.target.value),
-                  onBlur: () => finishEditing(block.id, block.text),
+                  onBlur: () => finishEditing(),
                   onPointerDown: (event) => event.stopPropagation(),
                   onDoubleClick: (event) => event.stopPropagation(),
                   onKeyDown: (event) => {
@@ -2456,7 +2487,11 @@ window.__ModuleLoader__.load({
                     }
                   },
                 })
-              : h('div', { className: 'ib-node-text' }, block.text),
+              : h(
+                  'div',
+                  { className: block.text === '' ? 'ib-node-text ib-node-placeholder' : 'ib-node-text' },
+                  block.text === '' ? t('node.placeholder') : block.text,
+                ),
             h('button', {
               type: 'button',
               className: 'ib-port',
