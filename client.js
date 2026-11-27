@@ -508,6 +508,8 @@ window.__ModuleLoader__.load({
 [data-inkboard] .ib-block-head > .ib-block-key:first-of-type{color:var(--ib-key);font-weight:600}
 [data-inkboard] .ib-block-input{flex:1;min-width:0;height:24px;padding:0 2px;border:0;border-radius:4px;outline:none;background:transparent;color:inherit;font:inherit;font-size:12px;transition:background-color var(--ib-fast) var(--ib-ease),box-shadow var(--ib-fast) var(--ib-ease)}
 [data-inkboard] .ib-block-input::placeholder{color:color-mix(in srgb,var(--ib-ink) 45%,transparent)}
+[data-inkboard] .ib-block-text{flex:1;min-width:0;height:24px;padding:0 2px;overflow:hidden;font-size:12px;line-height:24px;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
+[data-inkboard] .ib-block-text.ib-block-placeholder{color:color-mix(in srgb,var(--ib-ink) 45%,transparent)}
 [data-inkboard] .ib-block-input:focus{background:color-mix(in srgb,var(--ib-ink) 8%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ib-ink) 25%,transparent)}
 [data-inkboard] .ib-block-tools{display:flex;flex:none;gap:2px;opacity:0;transform:translateX(4px);transition:opacity var(--ib-fast) var(--ib-ease),transform var(--ib-fast) var(--ib-ease)}
 [data-inkboard] .ib-block:hover .ib-block-tools,[data-inkboard] .ib-block:focus-within .ib-block-tools{opacity:1;transform:none}
@@ -1259,6 +1261,18 @@ window.__ModuleLoader__.load({
         }, []);
 
         React.useEffect(() => {
+          if (editing === null) return undefined;
+          if (typeof document.addEventListener !== 'function') return undefined;
+          const onPointerDown = (event) => {
+            const field = event.target?.closest?.('[data-board-input], .ib-input');
+            if (field !== null && field !== undefined) return;
+            finishEditing();
+          };
+          document.addEventListener('pointerdown', onPointerDown, true);
+          return () => document.removeEventListener('pointerdown', onPointerDown, true);
+        }, [editing]);
+
+        React.useEffect(() => {
           const element = canvasRef.current;
           if (element === null || element === undefined) return undefined;
           const measure = () => {
@@ -1311,6 +1325,12 @@ window.__ModuleLoader__.load({
           bumpFocus((tick) => tick + 1);
         }
 
+        function focusCodeBlock(id) {
+          if (id === null || id === undefined) return;
+          setEditing(id);
+          requestFocus(id);
+        }
+
         function codeInputRef(id) {
           return (element) => {
             if (element === null || focusRequest.current !== id) return;
@@ -1319,11 +1339,6 @@ window.__ModuleLoader__.load({
             const end = typeof element.value === 'string' ? element.value.length : 0;
             element.setSelectionRange(end, end);
           };
-        }
-
-        function findCard(id) {
-          const block = boardRef.current.blocks.find((item) => item.id === id);
-          return block === undefined ? null : block;
         }
 
         function findCode(id) {
@@ -1358,7 +1373,7 @@ window.__ModuleLoader__.load({
           };
           updateBoard((current) => ({ ...current, codes: [...current.codes, segment] }));
           setSelection([{ type: 'code', id: segment.id }]);
-          requestFocus(block.id);
+          focusCodeBlock(block.id);
         }
 
         function freePoint() {
@@ -1404,6 +1419,7 @@ window.__ModuleLoader__.load({
               && !blockIds.has(link.from) && !blockIds.has(link.to)),
           }));
           if (editing !== null && blockIds.has(editing)) setEditing(null);
+          if (editing !== null && codeIds.has(editing)) setEditing(null);
           setSelection([]);
         }
 
@@ -1437,6 +1453,11 @@ window.__ModuleLoader__.load({
           flushSave();
         }
 
+        function finishCodeEditing(id) {
+          setEditing((current) => (current === id ? null : current));
+          flushSave();
+        }
+
         function updateCode(codeId, fn, group = null, windowMs = 0) {
           updateBoard((current) => ({
             ...current,
@@ -1455,7 +1476,7 @@ window.__ModuleLoader__.load({
         function insertBlock(codeId, path, index, type) {
           const block = newCodeBlock(type);
           editCodeStack(codeId, path, (stack) => [...stack.slice(0, index), block, ...stack.slice(index)]);
-          requestFocus(block.id);
+          focusCodeBlock(block.id);
           return block;
         }
 
@@ -1568,7 +1589,7 @@ window.__ModuleLoader__.load({
           const moved = moveBlockTo(code.blocks, source.path, source.index, target.path, target.index);
           if (moved === null) return;
           setCodeBlocks(source.codeId, moved.blocks);
-          requestFocus(moved.block.id);
+          focusCodeBlock(moved.block.id);
         }
 
         function moveBlockToCode(source, target) {
@@ -1597,7 +1618,7 @@ window.__ModuleLoader__.load({
                 }),
             };
           });
-          requestFocus(block.id);
+          focusCodeBlock(block.id);
         }
 
         function detachBlockToCanvas(source, point) {
@@ -1621,13 +1642,13 @@ window.__ModuleLoader__.load({
               .concat(segment),
           }));
           setSelection([{ type: 'code', id: segment.id }]);
-          requestFocus(block.id);
+          focusCodeBlock(block.id);
         }
 
         function enterCodeContainer(codeId, path, index, block) {
           const body = codeBody(block);
           if (body.length > 0) {
-            requestFocus(body[0].id);
+            focusCodeBlock(body[0].id);
             return;
           }
           insertBlock(codeId, [...path, { i: index, branch: codeBranch(block) }], 0, 'action');
@@ -1645,7 +1666,7 @@ window.__ModuleLoader__.load({
             block,
             ...items.slice(step.i + 1),
           ]));
-          requestFocus(block.id);
+          focusCodeBlock(block.id);
         }
 
         function indentCodeBlock(codeId, path, index) {
@@ -1659,7 +1680,7 @@ window.__ModuleLoader__.load({
           const branch = previous.type === 'if' ? (previous.else === null ? 'then' : 'else') : 'body';
           const removed = mapStack(code.blocks, path, (items) => items.filter((_, i) => i !== index));
           setCodeBlocks(codeId, mapStack(removed, [...path, { i: index - 1, branch }], (items) => [...items, block]));
-          requestFocus(block.id);
+          focusCodeBlock(block.id);
         }
 
         function removeCodeRow(codeId, path, index) {
@@ -1672,7 +1693,7 @@ window.__ModuleLoader__.load({
           const next = stack[index + 1] ?? null;
           const parent = path.length > 0 ? stackAt(code.blocks, path.slice(0, -1))[path[path.length - 1].i] : null;
           setCodeBlocks(codeId, mapStack(code.blocks, path, (items) => items.filter((_, i) => i !== index)));
-          requestFocus(previous !== null ? previous.id : (parent?.id ?? next?.id));
+          focusCodeBlock(previous !== null ? previous.id : (parent?.id ?? next?.id));
         }
 
         function collapseCodeContainer(codeId, path, index, block) {
@@ -1682,7 +1703,7 @@ window.__ModuleLoader__.load({
           editCodeStack(codeId, path, (stack) =>
             stack.map((item, i) => (i === index ? { id: item.id, type: 'action', text: '' } : item)),
           );
-          requestFocus(block.id);
+          focusCodeBlock(block.id);
         }
 
         function removeCodeBlock(codeId, path, index) {
@@ -1738,10 +1759,7 @@ window.__ModuleLoader__.load({
         }
 
         function switchMode(next) {
-          if (editing !== null) {
-            const block = findCard(editing);
-            if (block !== null) finishEditing();
-          }
+          if (editing !== null) finishEditing();
           setMode((current) => (current === next ? 'select' : next));
           setSelection([]);
           setConnect(null);
@@ -2620,23 +2638,45 @@ window.__ModuleLoader__.load({
           );
         }
 
+        function beginCodeEdit(event, codeId, block) {
+          if (mode !== 'select') return;
+          event.stopPropagation();
+          setSelection([{ type: 'code', id: codeId }]);
+          setEditing(block.id);
+          requestFocus(block.id);
+        }
+
         function blockInput(block, codeId, path, index, field, placeholder) {
-          return h('input', {
-            className: 'ib-block-input',
-            value: block[field],
-            maxLength: MAX_FIELD_TEXT,
-            placeholder: t(placeholder),
-            spellCheck: false,
-            ref: codeInputRef(block.id),
-            'data-board-input': block.id,
-            onChange: (event) => setCodeField(codeId, path, index, field, event.target.value),
-            onPointerDown: (event) => {
-              stopInSelect(event);
-              setSelection([{ type: 'code', id: codeId }]);
-            },
-            onDoubleClick: (event) => event.stopPropagation(),
-            onKeyDown: (event) => onCodeKeyDown(event, codeId, path, index, block, field),
-          });
+          const isEditing = editing === block.id;
+          const value = block[field];
+          return [
+            isEditing
+              ? null
+              : h(
+                  'span',
+                  { key: 'text', className: value === '' ? 'ib-block-text ib-block-placeholder' : 'ib-block-text' },
+                  value === '' ? t(placeholder) : value,
+                ),
+            h('input', {
+              key: 'input',
+              className: 'ib-block-input',
+              value,
+              maxLength: MAX_FIELD_TEXT,
+              placeholder: t(placeholder),
+              spellCheck: false,
+              ref: codeInputRef(block.id),
+              'data-board-input': block.id,
+              style: isEditing ? undefined : { display: 'none' },
+              onChange: (event) => setCodeField(codeId, path, index, field, event.target.value),
+              onPointerDown: (event) => {
+                stopInSelect(event);
+                setSelection([{ type: 'code', id: codeId }]);
+              },
+              onBlur: () => finishCodeEditing(block.id),
+              onDoubleClick: (event) => event.stopPropagation(),
+              onKeyDown: (event) => onCodeKeyDown(event, codeId, path, index, block, field),
+            }),
+          ];
         }
 
         function blockHandle(codeId, path, index, block) {
@@ -2716,7 +2756,12 @@ window.__ModuleLoader__.load({
           if (block.type === 'action') {
             return h(
               'div',
-              { key: block.id, className: 'ib-block ib-block-action', ...rowProps },
+              {
+                key: block.id,
+                className: 'ib-block ib-block-action',
+                ...rowProps,
+                onDoubleClick: (event) => beginCodeEdit(event, codeId, block),
+              },
               blockHandle(codeId, path, index, block),
               blockInput(block, codeId, path, index, 'text', 'block.actionPlaceholder'),
               blockTools(codeId, path, index),
@@ -2727,7 +2772,11 @@ window.__ModuleLoader__.load({
           const children = [
             h(
               'div',
-              { key: 'head', className: 'ib-block-head' },
+              {
+                key: 'head',
+                className: 'ib-block-head',
+                onDoubleClick: (event) => beginCodeEdit(event, codeId, block),
+              },
               blockHandle(codeId, path, index, block),
               h('span', { className: 'ib-block-key' }, t(`block.${block.type}`)),
               isFunction
@@ -2755,7 +2804,7 @@ window.__ModuleLoader__.load({
                     onClick: () => {
                       const child = newCodeBlock('action');
                       setCodeElse(codeId, path, index, [child]);
-                      requestFocus(child.id);
+                      focusCodeBlock(child.id);
                     },
                   },
                   t('block.addElse'),
