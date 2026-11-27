@@ -424,7 +424,6 @@ window.__ModuleLoader__.load({
 [data-inkboard] .ib-block-c .ib-add-row[data-drop="true"]{border-color:var(--ib-key);color:var(--ib-key);background:color-mix(in srgb,var(--ib-key) 12%,transparent)}
 [data-inkboard] .ib-block{position:relative;border-radius:0;color:var(--ib-ink);cursor:grab;background:var(--ib-paper)}
 [data-inkboard] .ib-code > .ib-stack > .ib-block::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--ib-key);pointer-events:none}
-[data-inkboard] .ib-block-c .ib-block{background:transparent}
 [data-inkboard] .ib-block-c > .ib-stack > .ib-block + .ib-block{border-top:1px solid var(--ib-line)}
 [data-inkboard] .ib-code > .ib-stack > .ib-block:first-of-type{border-radius:8px 8px 0 0}
 [data-inkboard] .ib-code > .ib-stack > .ib-block:last-of-type{border-radius:0 0 8px 8px}

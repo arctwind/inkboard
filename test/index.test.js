@@ -258,6 +258,30 @@ describe('board svg rendering', () => {
     assert.ok(svg.includes('A = 1'));
   });
 
+  it('paints each nested code block with its own paper', () => {
+    const board = normalizeBoard({
+      codes: [{
+        id: 'c1',
+        blocks: [{
+          id: 'i1',
+          type: 'if',
+          cond: 'ok',
+          then: [{
+            id: 'l1',
+            type: 'loop',
+            cond: 'twice',
+            body: [{ id: 'a1', type: 'action', text: 'step' }],
+          }],
+          else: null,
+        }],
+      }],
+    });
+    const svg = renderBoardSvg(board);
+    for (const paper of ['#ffc078', '#d0bfff', '#74c0fc']) {
+      assert.ok(svg.includes(`fill="${paper}"`), `nested card is missing ${paper}`);
+    }
+  });
+
   it('always frames the fixed sheet', () => {
     const board = normalizeBoard({
       blocks: [{ id: 'a', kind: 'process', x: 0, y: 0, w: 200, text: 'A' }],

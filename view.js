@@ -223,9 +223,7 @@ function renderCodeBlock(block, x, y, width, nested) {
   const outline = !nested
     ? `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="none" stroke="${tone.key}" stroke-width="1"/>`
     : '';
-  if (!nested) {
-    parts.push(`<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${tone.paper}"/>`);
-  }
+  parts.push(`<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${tone.paper}"/>`);
   if (block.type === 'action') {
     parts.push(codeText(x + 9, y + CODE.row / 2 + 4, 'ACTION', block.text, tone, width));
     if (outline !== '') parts.push(outline);
